@@ -1,7 +1,7 @@
 [
   {
     "version": "0.20.0",
-    "date": "2026-11-27",
+    "date": "2026-11-26",
     "changes": {
       "fr": [
         "Lors de la recharge de l'application, les rappels d'arrosage sont affichés correctement",
