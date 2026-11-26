@@ -54,16 +54,16 @@ public sealed class PlantSyncService : IPlantSyncService
             // Vérifier la connexion réseau avant de tenter la sync
             if (!_onlineOffline.IsOnline)
             {
-                throw new InvalidOperationException(
-                    "Application en mode hors ligne : impossible de synchroniser avec le cloud.");
+                throw new SyncException(SyncFailureKind.Offline,
+                    "Application hors ligne : synchronisation impossible.");
             }
 
             await _userSessionService.InitializeAsync();
 
             if (!_userSessionService.IsLoggedIn)
             {
-                throw new InvalidOperationException(
-                    "Une connexion est nécessaire pour synchroniser les plantes.");
+                throw new SyncException(SyncFailureKind.NotSignedIn,
+                    "Aucun compte connecté : synchronisation impossible.");
             }
 
             var localPlants = await GetLocalPlantsAsync();
@@ -77,13 +77,13 @@ public sealed class PlantSyncService : IPlantSyncService
 
                 return new SyncResult(plantsPulled || wateringsPulled);
             }
-            catch (Exception ex) when (CloudErrorClassifier.IsNetworkError(ex))
+            catch (Exception ex) when (ex is not SyncException)
             {
-                // Erreur réseau pendant la sync : laisser l'utilisateur continuer avec les données locales
-                Console.WriteLine($"⚠️ Erreur réseau lors de la synchronisation: {ex.Message}");
-                throw new InvalidOperationException(
-                    "Erreur réseau : impossible de synchroniser. Continuez à utiliser l'application en mode local.",
-                    ex);
+                // Quelle que soit la cause, l'appelant reçoit un code (réseau, connexion, serveur) et l'exception
+                // d'origine reste accessible (InnerException) pour le diagnostic. Les données locales sont intactes.
+                var kind = SyncFailureClassifier.Classify(ex);
+                Console.WriteLine($"⚠️ Synchronisation échouée ({kind}) : {ex.Message}");
+                throw new SyncException(kind, $"Synchronisation échouée ({kind}).", ex);
             }
         }
         finally

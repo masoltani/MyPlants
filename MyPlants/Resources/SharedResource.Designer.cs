@@ -1564,6 +1564,42 @@ namespace MyPlants.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to You're offline. Your plants stay on this device and will sync when the connection returns..
+        /// </summary>
+        public static string Sync_Error_Offline {
+            get {
+                return ResourceManager.GetString("Sync_Error_Offline", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Sign in to sync. Until then, your plants stay on this device..
+        /// </summary>
+        public static string Sync_Error_NotSignedIn {
+            get {
+                return ResourceManager.GetString("Sync_Error_NotSignedIn", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The server can't be reached. Your plants stay on this device; try again in a moment..
+        /// </summary>
+        public static string Sync_Error_Network {
+            get {
+                return ResourceManager.GetString("Sync_Error_Network", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The server couldn't process the sync. Your changes stay on this device; try again later..
+        /// </summary>
+        public static string Sync_Error_Server {
+            get {
+                return ResourceManager.GetString("Sync_Error_Server", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Recherche une chaîne localisée semblable à Syncing….
         /// </summary>
         public static string Sync_InProgress {

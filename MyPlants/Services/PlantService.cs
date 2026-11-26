@@ -88,24 +88,7 @@ public sealed class PlantService : IPlantService
         _dueCount.RequestRefresh();
     }
 
-    public async Task<bool> WaterPlantAsync(Guid id)
-    {
-        var plant = await _repository.GetByIdAsync(id);
-        if (plant is null || plant.IsArchived)
-            return false;
-        var watering = new Watering
-        {
-            PlantId = plant.Id,
-            Date = DateTime.Now
-        };
-        await _repository.AddWateringAsync(watering);
-        plant.LastWatered = watering.Date;
-        await _repository.UpdateAsync(plant);
-
-        _dueCount.RequestRefresh();
-
-        return true;
-    }
+    public Task<bool> WaterPlantAsync(Guid id) => WaterPlantAsync(id, DateTime.Now);
 
     public async Task<bool> WaterPlantAsync(Guid id, DateTime date)
     {

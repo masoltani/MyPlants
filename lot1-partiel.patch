@@ -1,0 +1,455 @@
+diff --git a/MyPlants.Tests/Services/PlantServiceTests.cs b/MyPlants.Tests/Services/PlantServiceTests.cs
+index a8b55a7..43708c5 100644
+--- a/MyPlants.Tests/Services/PlantServiceTests.cs
++++ b/MyPlants.Tests/Services/PlantServiceTests.cs
+@@ -89,4 +89,52 @@ public class PlantServiceTests
+         var plant = Assert.Single(plants);
+         Assert.Equal("Visible", plant.Name);
+     }
++
++    // A5 : arroser « maintenant » passe par le même chemin que l'arrosage daté.
++    [Fact]
++    public async Task WaterPlantAsync_without_date_records_a_watering_and_updates_last_watered()
++    {
++        var (service, repository, refresher) = Create();
++        var plant = new Plant { Name = "Monstera" };
++        repository.Plants.Add(plant);
++        var before = DateTime.Now;
++
++        Assert.True(await service.WaterPlantAsync(plant.Id));
++
++        var watering = Assert.Single(repository.Waterings);
++        Assert.Equal(plant.Id, watering.PlantId);
++        Assert.True(watering.Date >= before);
++        Assert.Equal(watering.Date, plant.LastWatered);
++        Assert.Equal(1, refresher.Requests);
++    }
++
++    // A5 : un arrosage saisi avec une date plus ancienne est gardé dans l'historique,
++    // mais ne fait pas reculer LastWatered.
++    [Fact]
++    public async Task WaterPlantAsync_with_an_older_date_does_not_change_last_watered()
++    {
++        var (service, repository, _) = Create();
++        var recent = new DateTime(2026, 11, 20, 8, 0, 0);
++        var plant = new Plant { Name = "Ficus", LastWatered = recent };
++        repository.Plants.Add(plant);
++
++        Assert.True(await service.WaterPlantAsync(plant.Id, recent.AddDays(-10)));
++
++        Assert.Single(repository.Waterings);
++        Assert.Equal(recent, plant.LastWatered);
++    }
++
++    // A5 : une plante archivée n'est pas arrosée.
++    [Fact]
++    public async Task WaterPlantAsync_returns_false_for_an_archived_plant()
++    {
++        var (service, repository, refresher) = Create();
++        var plant = new Plant { Name = "Cactus", IsArchived = true };
++        repository.Plants.Add(plant);
++
++        Assert.False(await service.WaterPlantAsync(plant.Id));
++
++        Assert.Empty(repository.Waterings);
++        Assert.Equal(0, refresher.Requests);
++    }
+ }
+diff --git a/MyPlants/Services/PlantService.cs b/MyPlants/Services/PlantService.cs
+index 3e89dc9..edccf5b 100644
+--- a/MyPlants/Services/PlantService.cs
++++ b/MyPlants/Services/PlantService.cs
+@@ -88,24 +88,7 @@ public sealed class PlantService : IPlantService
+         _dueCount.RequestRefresh();
+     }
+ 
+-    public async Task<bool> WaterPlantAsync(Guid id)
+-    {
+-        var plant = await _repository.GetByIdAsync(id);
+-        if (plant is null || plant.IsArchived)
+-            return false;
+-        var watering = new Watering
+-        {
+-            PlantId = plant.Id,
+-            Date = DateTime.Now
+-        };
+-        await _repository.AddWateringAsync(watering);
+-        plant.LastWatered = watering.Date;
+-        await _repository.UpdateAsync(plant);
+-
+-        _dueCount.RequestRefresh();
+-
+-        return true;
+-    }
++    public Task<bool> WaterPlantAsync(Guid id) => WaterPlantAsync(id, DateTime.Now);
+ 
+     public async Task<bool> WaterPlantAsync(Guid id, DateTime date)
+     {
+diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
+index c8cb958..53e51f9 100644
+--- a/.github/workflows/deploy.yml
++++ b/.github/workflows/deploy.yml
+@@ -46,6 +46,12 @@ jobs:
+         run: |
+           sed -i 's|<base href="/" />|<base href="/MyPlants/" />|' ./release/wwwroot/index.html
+ 
++      # GitHub Pages sert 404.html pour toute adresse inconnue (/plants, /login, /reset-password...) :
++      # en l'ayant identique à index.html, Blazor démarre et affiche la bonne page au lieu de l'erreur GitHub.
++      # Fait après la réécriture du base href pour que les deux fichiers restent identiques.
++      - name: Create 404.html for deep links
++        run: cp ./release/wwwroot/index.html ./release/wwwroot/404.html
++
+       - name: Fix permissions
+         run: chmod -R +rX release/wwwroot
+ 
+diff --git a/MyPlants.Tests/Businesses/SyncFailureClassifierTests.cs b/MyPlants.Tests/Businesses/SyncFailureClassifierTests.cs
+new file mode 100644
+index 0000000..45f0e01
+--- /dev/null
++++ b/MyPlants.Tests/Businesses/SyncFailureClassifierTests.cs
+@@ -0,0 +1,42 @@
++using Microsoft.JSInterop;
++
++using MyPlants.Businesses;
++using MyPlants.Models;
++
++namespace MyPlants.Tests.Businesses;
++
++public class SyncFailureClassifierTests
++{
++    [Theory]
++    [InlineData(SyncFailureKind.Offline)]
++    [InlineData(SyncFailureKind.NotSignedIn)]
++    [InlineData(SyncFailureKind.Network)]
++    [InlineData(SyncFailureKind.Server)]
++    public void A_SyncException_keeps_its_code(SyncFailureKind kind)
++    {
++        Assert.Equal(kind, SyncFailureClassifier.Classify(new SyncException(kind, "technique")));
++    }
++
++    [Theory]
++    [InlineData("[cloud:network] Failed to fetch", SyncFailureKind.Network)]
++    [InlineData("[cloud:auth] JWT expired", SyncFailureKind.NotSignedIn)]
++    [InlineData("[cloud:rls] row-level security", SyncFailureKind.Server)]
++    [InlineData("[cloud:unknown] boom", SyncFailureKind.Server)]
++    public void A_tagged_cloud_error_gets_the_matching_code(string message, SyncFailureKind expected)
++    {
++        Assert.Equal(expected, SyncFailureClassifier.Classify(new JSException(message)));
++    }
++
++    [Fact]
++    public void An_HTTP_failure_is_a_network_failure()
++    {
++        Assert.Equal(SyncFailureKind.Network, SyncFailureClassifier.Classify(new HttpRequestException("down")));
++    }
++
++    // A6 : une erreur quelconque n'est jamais présentée comme une panne réseau.
++    [Fact]
++    public void An_unexpected_exception_is_a_server_failure()
++    {
++        Assert.Equal(SyncFailureKind.Server, SyncFailureClassifier.Classify(new InvalidOperationException("bug")));
++    }
++}
+diff --git a/MyPlants/Businesses/SyncFailureClassifier.cs b/MyPlants/Businesses/SyncFailureClassifier.cs
+new file mode 100644
+index 0000000..0a099f0
+--- /dev/null
++++ b/MyPlants/Businesses/SyncFailureClassifier.cs
+@@ -0,0 +1,26 @@
++using MyPlants.Models;
++
++namespace MyPlants.Businesses;
++
++/// <summary>
++/// Déduit le code d'échec d'une synchronisation à partir d'une exception quelconque.
++/// Classe pure (aucun accès réseau ni stockage), comme <see cref="CloudErrorClassifier"/>.
++/// </summary>
++public static class SyncFailureClassifier
++{
++    public static SyncFailureKind Classify(Exception exception)
++    {
++        ArgumentNullException.ThrowIfNull(exception);
++
++        if (exception is SyncException sync)
++            return sync.Kind;
++
++        return CloudErrorClassifier.Classify(exception) switch
++        {
++            CloudErrorKind.Network => SyncFailureKind.Network,
++            CloudErrorKind.Auth => SyncFailureKind.NotSignedIn,
++            // Droits refusés (RLS) ou erreur non reconnue : jamais présentés comme une simple panne réseau.
++            _ => SyncFailureKind.Server
++        };
++    }
++}
+diff --git a/MyPlants/Components/AutoSyncSettings.razor b/MyPlants/Components/AutoSyncSettings.razor
+index d1df83c..6d2d757 100644
+--- a/MyPlants/Components/AutoSyncSettings.razor
++++ b/MyPlants/Components/AutoSyncSettings.razor
+@@ -79,10 +79,10 @@
+             fullSyncFailed = false;
+             fullSyncMessage = SharedResource.Sync_Success;
+         }
+-        catch (Exception)
++        catch (Exception ex)
+         {
+             fullSyncFailed = true;
+-            fullSyncMessage = SharedResource.Sync_Error;
++            fullSyncMessage = SyncMessages.For(ex);
+         }
+         finally
+         {
+diff --git a/MyPlants/Components/SyncButton.razor b/MyPlants/Components/SyncButton.razor
+index 3c40178..df540a5 100644
+--- a/MyPlants/Components/SyncButton.razor
++++ b/MyPlants/Components/SyncButton.razor
+@@ -1,5 +1,6 @@
+ ﻿@using MyPlants.Interfaces.IServices
+ @using MyPlants.Resources
++@using MyPlants.Services
+ 
+ @implements IDisposable
+ 
+@@ -69,12 +70,12 @@
+ 
+             await OnSynced.InvokeAsync();
+         }
+-        catch (Exception)
++        catch (Exception ex)
+         {
+-            // Réseau coupé, session expirée, erreur du serveur… : l'utilisateur peut réessayer,
+-            // ses modifications locales restent en attente d'envoi.
++            // Réseau coupé, session expirée, erreur du serveur… : le message dit quoi faire,
++            // les modifications locales restent en attente d'envoi.
+             isError = true;
+-            message = SharedResource.Sync_Error;
++            message = SyncMessages.For(ex);
+         }
+         finally
+         {
+diff --git a/MyPlants/Models/SyncException.cs b/MyPlants/Models/SyncException.cs
+new file mode 100644
+index 0000000..c04e693
+--- /dev/null
++++ b/MyPlants/Models/SyncException.cs
+@@ -0,0 +1,34 @@
++namespace MyPlants.Models;
++
++/// <summary>Pourquoi une synchronisation a échoué. L'interface en déduit un message traduit.</summary>
++public enum SyncFailureKind
++{
++    /// <summary>L'appareil est hors ligne : rien n'a été tenté.</summary>
++    Offline,
++
++    /// <summary>Aucun compte connecté, ou session expirée : une connexion est nécessaire.</summary>
++    NotSignedIn,
++
++    /// <summary>Le serveur est injoignable (réseau coupé en cours de route).</summary>
++    Network,
++
++    /// <summary>Le serveur a refusé ou n'a pas pu traiter la demande, ou erreur inattendue.</summary>
++    Server
++}
++
++/// <summary>
++/// Échec de synchronisation, avec un code (<see cref="Kind"/>) au lieu d'une phrase destinée à l'utilisateur.
++/// Le texte de <see cref="Exception.Message"/> est technique (journaux) : l'interface affiche
++/// le message des ressources correspondant au code (voir SyncMessages).
++/// Dérive de <see cref="InvalidOperationException"/>, comme les erreurs levées auparavant.
++/// </summary>
++public sealed class SyncException : InvalidOperationException
++{
++    public SyncFailureKind Kind { get; }
++
++    public SyncException(SyncFailureKind kind, string message, Exception? innerException = null)
++        : base(message, innerException)
++    {
++        Kind = kind;
++    }
++}
+diff --git a/MyPlants/Services/PlantSyncService.cs b/MyPlants/Services/PlantSyncService.cs
+index 78c5afa..e6339b6 100644
+--- a/MyPlants/Services/PlantSyncService.cs
++++ b/MyPlants/Services/PlantSyncService.cs
+@@ -54,16 +54,16 @@ public sealed class PlantSyncService : IPlantSyncService
+             // Vérifier la connexion réseau avant de tenter la sync
+             if (!_onlineOffline.IsOnline)
+             {
+-                throw new InvalidOperationException(
+-                    "Application en mode hors ligne : impossible de synchroniser avec le cloud.");
++                throw new SyncException(SyncFailureKind.Offline,
++                    "Application hors ligne : synchronisation impossible.");
+             }
+ 
+             await _userSessionService.InitializeAsync();
+ 
+             if (!_userSessionService.IsLoggedIn)
+             {
+-                throw new InvalidOperationException(
+-                    "Une connexion est nécessaire pour synchroniser les plantes.");
++                throw new SyncException(SyncFailureKind.NotSignedIn,
++                    "Aucun compte connecté : synchronisation impossible.");
+             }
+ 
+             var localPlants = await GetLocalPlantsAsync();
+@@ -77,13 +77,13 @@ public sealed class PlantSyncService : IPlantSyncService
+ 
+                 return new SyncResult(plantsPulled || wateringsPulled);
+             }
+-            catch (Exception ex) when (CloudErrorClassifier.IsNetworkError(ex))
++            catch (Exception ex) when (ex is not SyncException)
+             {
+-                // Erreur réseau pendant la sync : laisser l'utilisateur continuer avec les données locales
+-                Console.WriteLine($"⚠️ Erreur réseau lors de la synchronisation: {ex.Message}");
+-                throw new InvalidOperationException(
+-                    "Erreur réseau : impossible de synchroniser. Continuez à utiliser l'application en mode local.",
+-                    ex);
++                // Quelle que soit la cause, l'appelant reçoit un code (réseau, connexion, serveur) et l'exception
++                // d'origine reste accessible (InnerException) pour le diagnostic. Les données locales sont intactes.
++                var kind = SyncFailureClassifier.Classify(ex);
++                Console.WriteLine($"⚠️ Synchronisation échouée ({kind}) : {ex.Message}");
++                throw new SyncException(kind, $"Synchronisation échouée ({kind}).", ex);
+             }
+         }
+         finally
+diff --git a/MyPlants/Services/SyncMessages.cs b/MyPlants/Services/SyncMessages.cs
+new file mode 100644
+index 0000000..9f15b6d
+--- /dev/null
++++ b/MyPlants/Services/SyncMessages.cs
+@@ -0,0 +1,19 @@
++using MyPlants.Businesses;
++using MyPlants.Models;
++using MyPlants.Resources;
++
++namespace MyPlants.Services;
++
++/// <summary>Message traduit (langue courante) à afficher pour un échec de synchronisation.</summary>
++public static class SyncMessages
++{
++    public static string For(Exception exception) => For(SyncFailureClassifier.Classify(exception));
++
++    public static string For(SyncFailureKind kind) => kind switch
++    {
++        SyncFailureKind.Offline => SharedResource.Sync_Error_Offline,
++        SyncFailureKind.NotSignedIn => SharedResource.Sync_Error_NotSignedIn,
++        SyncFailureKind.Network => SharedResource.Sync_Error_Network,
++        _ => SharedResource.Sync_Error_Server
++    };
++}
+diff --git a/MyPlants/Resources/SharedResource.Designer.cs b/MyPlants/Resources/SharedResource.Designer.cs
+index 4134a20..2efd714 100644
+--- a/MyPlants/Resources/SharedResource.Designer.cs
++++ b/MyPlants/Resources/SharedResource.Designer.cs
+@@ -1563,6 +1563,42 @@ namespace MyPlants.Resources {
+             }
+         }
+         
++        /// <summary>
++        ///   Looks up a localized string similar to You're offline. Your plants stay on this device and will sync when the connection returns..
++        /// </summary>
++        public static string Sync_Error_Offline {
++            get {
++                return ResourceManager.GetString("Sync_Error_Offline", resourceCulture);
++            }
++        }
++        
++        /// <summary>
++        ///   Looks up a localized string similar to Sign in to sync. Until then, your plants stay on this device..
++        /// </summary>
++        public static string Sync_Error_NotSignedIn {
++            get {
++                return ResourceManager.GetString("Sync_Error_NotSignedIn", resourceCulture);
++            }
++        }
++        
++        /// <summary>
++        ///   Looks up a localized string similar to The server can't be reached. Your plants stay on this device; try again in a moment..
++        /// </summary>
++        public static string Sync_Error_Network {
++            get {
++                return ResourceManager.GetString("Sync_Error_Network", resourceCulture);
++            }
++        }
++        
++        /// <summary>
++        ///   Looks up a localized string similar to The server couldn't process the sync. Your changes stay on this device; try again later..
++        /// </summary>
++        public static string Sync_Error_Server {
++            get {
++                return ResourceManager.GetString("Sync_Error_Server", resourceCulture);
++            }
++        }
++        
+         /// <summary>
+         ///   Recherche une chaîne localisée semblable à Syncing….
+         /// </summary>
+diff --git a/MyPlants/Resources/SharedResource.ar.resx b/MyPlants/Resources/SharedResource.ar.resx
+index aa68abe..0786a5f 100644
+--- a/MyPlants/Resources/SharedResource.ar.resx
++++ b/MyPlants/Resources/SharedResource.ar.resx
+@@ -390,6 +390,18 @@
+   <data name="Sync_Error" xml:space="preserve">
+     <value>فشلت المزامنة. تحقق من اتصالك.</value>
+   </data>
++  <data name="Sync_Error_Offline" xml:space="preserve">
++    <value>أنت غير متصل بالإنترنت. تبقى نباتاتك على هذا الجهاز وستتم مزامنتها عند عودة الاتصال.</value>
++  </data>
++  <data name="Sync_Error_NotSignedIn" xml:space="preserve">
++    <value>سجّل الدخول للمزامنة. إلى ذلك الحين تبقى نباتاتك على هذا الجهاز.</value>
++  </data>
++  <data name="Sync_Error_Network" xml:space="preserve">
++    <value>تعذّر الوصول إلى الخادم. تبقى نباتاتك على هذا الجهاز؛ حاول مرة أخرى بعد قليل.</value>
++  </data>
++  <data name="Sync_Error_Server" xml:space="preserve">
++    <value>تعذّر على الخادم معالجة المزامنة. تبقى تعديلاتك على هذا الجهاز؛ حاول مرة أخرى لاحقاً.</value>
++  </data>
+   <data name="Auth_Login" xml:space="preserve">
+     <value>تسجيل الدخول</value>
+   </data>
+diff --git a/MyPlants/Resources/SharedResource.fr.resx b/MyPlants/Resources/SharedResource.fr.resx
+index ce34375..8407fba 100644
+--- a/MyPlants/Resources/SharedResource.fr.resx
++++ b/MyPlants/Resources/SharedResource.fr.resx
+@@ -390,6 +390,18 @@
+   <data name="Sync_Error" xml:space="preserve">
+     <value>Échec de la synchronisation. Vérifie ta connexion.</value>
+   </data>
++  <data name="Sync_Error_Offline" xml:space="preserve">
++    <value>Tu es hors ligne. Tes plantes restent sur cet appareil et seront synchronisées au retour de la connexion.</value>
++  </data>
++  <data name="Sync_Error_NotSignedIn" xml:space="preserve">
++    <value>Connecte-toi pour synchroniser. D'ici là, tes plantes restent sur cet appareil.</value>
++  </data>
++  <data name="Sync_Error_Network" xml:space="preserve">
++    <value>Le serveur est injoignable. Tes plantes restent sur cet appareil ; réessaie dans un instant.</value>
++  </data>
++  <data name="Sync_Error_Server" xml:space="preserve">
++    <value>Le serveur n'a pas pu traiter la synchronisation. Tes modifications restent sur cet appareil ; réessaie plus tard.</value>
++  </data>
+   <data name="Auth_Login" xml:space="preserve">
+     <value>Se connecter</value>
+   </data>
+diff --git a/MyPlants/Resources/SharedResource.resx b/MyPlants/Resources/SharedResource.resx
+index 0256d0f..06e67e8 100644
+--- a/MyPlants/Resources/SharedResource.resx
++++ b/MyPlants/Resources/SharedResource.resx
+@@ -390,6 +390,18 @@
+   <data name="Sync_Error" xml:space="preserve">
+     <value>Sync failed. Check your connection.</value>
+   </data>
++  <data name="Sync_Error_Offline" xml:space="preserve">
++    <value>You're offline. Your plants stay on this device and will sync when the connection returns.</value>
++  </data>
++  <data name="Sync_Error_NotSignedIn" xml:space="preserve">
++    <value>Sign in to sync. Until then, your plants stay on this device.</value>
++  </data>
++  <data name="Sync_Error_Network" xml:space="preserve">
++    <value>The server can't be reached. Your plants stay on this device; try again in a moment.</value>
++  </data>
++  <data name="Sync_Error_Server" xml:space="preserve">
++    <value>The server couldn't process the sync. Your changes stay on this device; try again later.</value>
++  </data>
+   <data name="Auth_Login" xml:space="preserve">
+     <value>Log in</value>
+   </data>

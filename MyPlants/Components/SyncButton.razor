@@ -1,5 +1,6 @@
 ﻿@using MyPlants.Interfaces.IServices
 @using MyPlants.Resources
+@using MyPlants.Services
 
 @implements IDisposable
 
@@ -69,12 +70,12 @@
 
             await OnSynced.InvokeAsync();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // Réseau coupé, session expirée, erreur du serveur… : l'utilisateur peut réessayer,
-            // ses modifications locales restent en attente d'envoi.
+            // Réseau coupé, session expirée, erreur du serveur… : le message dit quoi faire,
+            // les modifications locales restent en attente d'envoi.
             isError = true;
-            message = SharedResource.Sync_Error;
+            message = SyncMessages.For(ex);
         }
         finally
         {

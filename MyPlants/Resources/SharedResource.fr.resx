@@ -390,6 +390,18 @@
   <data name="Sync_Error" xml:space="preserve">
     <value>Échec de la synchronisation. Vérifie ta connexion.</value>
   </data>
+  <data name="Sync_Error_Offline" xml:space="preserve">
+    <value>Tu es hors ligne. Tes plantes restent sur cet appareil et seront synchronisées au retour de la connexion.</value>
+  </data>
+  <data name="Sync_Error_NotSignedIn" xml:space="preserve">
+    <value>Connecte-toi pour synchroniser. D'ici là, tes plantes restent sur cet appareil.</value>
+  </data>
+  <data name="Sync_Error_Network" xml:space="preserve">
+    <value>Le serveur est injoignable. Tes plantes restent sur cet appareil ; réessaie dans un instant.</value>
+  </data>
+  <data name="Sync_Error_Server" xml:space="preserve">
+    <value>Le serveur n'a pas pu traiter la synchronisation. Tes modifications restent sur cet appareil ; réessaie plus tard.</value>
+  </data>
   <data name="Auth_Login" xml:space="preserve">
     <value>Se connecter</value>
   </data>

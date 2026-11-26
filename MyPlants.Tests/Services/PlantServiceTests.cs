@@ -89,4 +89,52 @@ public class PlantServiceTests
         var plant = Assert.Single(plants);
         Assert.Equal("Visible", plant.Name);
     }
+
+    // A5 : arroser « maintenant » passe par le même chemin que l'arrosage daté.
+    [Fact]
+    public async Task WaterPlantAsync_without_date_records_a_watering_and_updates_last_watered()
+    {
+        var (service, repository, refresher) = Create();
+        var plant = new Plant { Name = "Monstera" };
+        repository.Plants.Add(plant);
+        var before = DateTime.Now;
+
+        Assert.True(await service.WaterPlantAsync(plant.Id));
+
+        var watering = Assert.Single(repository.Waterings);
+        Assert.Equal(plant.Id, watering.PlantId);
+        Assert.True(watering.Date >= before);
+        Assert.Equal(watering.Date, plant.LastWatered);
+        Assert.Equal(1, refresher.Requests);
+    }
+
+    // A5 : un arrosage saisi avec une date plus ancienne est gardé dans l'historique,
+    // mais ne fait pas reculer LastWatered.
+    [Fact]
+    public async Task WaterPlantAsync_with_an_older_date_does_not_change_last_watered()
+    {
+        var (service, repository, _) = Create();
+        var recent = new DateTime(2026, 11, 20, 8, 0, 0);
+        var plant = new Plant { Name = "Ficus", LastWatered = recent };
+        repository.Plants.Add(plant);
+
+        Assert.True(await service.WaterPlantAsync(plant.Id, recent.AddDays(-10)));
+
+        Assert.Single(repository.Waterings);
+        Assert.Equal(recent, plant.LastWatered);
+    }
+
+    // A5 : une plante archivée n'est pas arrosée.
+    [Fact]
+    public async Task WaterPlantAsync_returns_false_for_an_archived_plant()
+    {
+        var (service, repository, refresher) = Create();
+        var plant = new Plant { Name = "Cactus", IsArchived = true };
+        repository.Plants.Add(plant);
+
+        Assert.False(await service.WaterPlantAsync(plant.Id));
+
+        Assert.Empty(repository.Waterings);
+        Assert.Equal(0, refresher.Requests);
+    }
 }

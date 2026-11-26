@@ -390,6 +390,18 @@
   <data name="Sync_Error" xml:space="preserve">
     <value>فشلت المزامنة. تحقق من اتصالك.</value>
   </data>
+  <data name="Sync_Error_Offline" xml:space="preserve">
+    <value>أنت غير متصل بالإنترنت. تبقى نباتاتك على هذا الجهاز وستتم مزامنتها عند عودة الاتصال.</value>
+  </data>
+  <data name="Sync_Error_NotSignedIn" xml:space="preserve">
+    <value>سجّل الدخول للمزامنة. إلى ذلك الحين تبقى نباتاتك على هذا الجهاز.</value>
+  </data>
+  <data name="Sync_Error_Network" xml:space="preserve">
+    <value>تعذّر الوصول إلى الخادم. تبقى نباتاتك على هذا الجهاز؛ حاول مرة أخرى بعد قليل.</value>
+  </data>
+  <data name="Sync_Error_Server" xml:space="preserve">
+    <value>تعذّر على الخادم معالجة المزامنة. تبقى تعديلاتك على هذا الجهاز؛ حاول مرة أخرى لاحقاً.</value>
+  </data>
   <data name="Auth_Login" xml:space="preserve">
     <value>تسجيل الدخول</value>
   </data>

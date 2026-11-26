@@ -79,10 +79,10 @@
             fullSyncFailed = false;
             fullSyncMessage = SharedResource.Sync_Success;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             fullSyncFailed = true;
-            fullSyncMessage = SharedResource.Sync_Error;
+            fullSyncMessage = SyncMessages.For(ex);
         }
         finally
         {

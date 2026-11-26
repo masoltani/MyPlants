@@ -1,5 +1,26 @@
 [
   {
+    "version": "0.20.0",
+    "date": "2026-11-27",
+    "changes": {
+      "fr": [
+        "Lors de la recharge de l'application, les rappels d'arrosage sont affichés correctement",
+        "Chargement des données amélioré",
+        "Chargement des pages profoncdes ne retourne plus d'erreur 404"
+      ],
+      "en": [
+        "When the application is reloaded, watering reminders are displayed correctly",
+        "Improved data loading",
+        "Deep page loading no longer returns a 404 error"
+      ],
+      "ar": [
+        "عند إعادة تحميل التطبيق, يتم عرض تذكيرات الري بشكل صحيح",
+        "تحسين تحميل البيانات",
+        "تحميل الصفحات العميقة لم يعد يعيد خطأ 404"
+      ]
+    }
+  },
+  {
     "version": "0.19.0",
     "date": "2026-11-26",
     "changes": {

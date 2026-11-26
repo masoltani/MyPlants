@@ -390,6 +390,18 @@
   <data name="Sync_Error" xml:space="preserve">
     <value>Sync failed. Check your connection.</value>
   </data>
+  <data name="Sync_Error_Offline" xml:space="preserve">
+    <value>You're offline. Your plants stay on this device and will sync when the connection returns.</value>
+  </data>
+  <data name="Sync_Error_NotSignedIn" xml:space="preserve">
+    <value>Sign in to sync. Until then, your plants stay on this device.</value>
+  </data>
+  <data name="Sync_Error_Network" xml:space="preserve">
+    <value>The server can't be reached. Your plants stay on this device; try again in a moment.</value>
+  </data>
+  <data name="Sync_Error_Server" xml:space="preserve">
+    <value>The server couldn't process the sync. Your changes stay on this device; try again later.</value>
+  </data>
   <data name="Auth_Login" xml:space="preserve">
     <value>Log in</value>
   </data>
