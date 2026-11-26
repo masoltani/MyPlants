@@ -118,6 +118,36 @@ public class PlantSyncPlannerTests
         Assert.Empty(plan.ToPush);
     }
 
+    // D1 : une suppression faite ici part au cloud, comme n'importe quelle modification en attente.
+    [Fact]
+    public void Local_deletion_not_yet_sent_is_pushed()
+    {
+        var id = Guid.NewGuid();
+        var cloud = MakePlant(id, updatedAt: T0, isSynced: true);
+        var local = MakePlant(id, updatedAt: T0.AddMinutes(5), isSynced: false, deletedAt: T0.AddMinutes(5));
+
+        var plan = PlantSyncPlanner.Plan([local], [cloud]);
+
+        var pushed = Assert.Single(plan.ToPush);
+        Assert.NotNull(pushed.DeletedAt);
+        Assert.Empty(plan.ToPull);
+    }
+
+    // D1 : une suppression faite sur un autre appareil arrive ici et masque la plante.
+    [Fact]
+    public void Deletion_made_on_another_device_is_pulled()
+    {
+        var id = Guid.NewGuid();
+        var local = MakePlant(id, updatedAt: T0, isSynced: true);
+        var cloud = MakePlant(id, updatedAt: T0.AddMinutes(5), isSynced: true, deletedAt: T0.AddMinutes(5));
+
+        var plan = PlantSyncPlanner.Plan([local], [cloud]);
+
+        var pulled = Assert.Single(plan.ToPull);
+        Assert.NotNull(pulled.DeletedAt);
+        Assert.Empty(plan.ToPush);
+    }
+
     [Fact]
     public void Versions_are_compared_as_instants_whatever_their_time_zone_kind()
     {

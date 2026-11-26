@@ -77,7 +77,7 @@ public sealed class PlantSyncService : IPlantSyncService
 
                 return new SyncResult(plantsPulled || wateringsPulled);
             }
-            catch (Exception ex) when (IsNetworkError(ex))
+            catch (Exception ex) when (CloudErrorClassifier.IsNetworkError(ex))
             {
                 // Erreur réseau pendant la sync : laisser l'utilisateur continuer avec les données locales
                 Console.WriteLine($"⚠️ Erreur réseau lors de la synchronisation: {ex.Message}");
@@ -90,14 +90,6 @@ public sealed class PlantSyncService : IPlantSyncService
         {
             _gate.Release();
         }
-    }
-
-    private static bool IsNetworkError(Exception ex)
-    {
-        return ex is HttpRequestException
-            || ex.Message.Contains("network", StringComparison.OrdinalIgnoreCase)
-            || ex.Message.Contains("offline", StringComparison.OrdinalIgnoreCase)
-            || ex.Message.Contains("503", StringComparison.OrdinalIgnoreCase);
     }
 
     // Renvoie les identifiants des plantes présentes dans le cloud, et si des plantes ont été enregistrées localement.

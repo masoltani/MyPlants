@@ -20,6 +20,8 @@ public sealed class DueCountService : IDueCountRefresher, IDisposable
     private readonly IUserSessionService _session;
     private readonly ReminderService _reminders;
 
+    private bool _initialized;
+
     public int Count { get; private set; }
 
     public DueCountService(
@@ -37,13 +39,19 @@ public sealed class DueCountService : IDueCountRefresher, IDisposable
     }
 
     // À appeler au démarrage, après l'initialisation de la session et de la synchronisation automatique.
-    public async Task InitializeAsync()
+    // Sans danger si elle est appelée plusieurs fois : les abonnements ne sont créés qu'une seule fois.
+    public Task InitializeAsync()
     {
+        if (_initialized)
+            return Task.CompletedTask;
+
+        _initialized = true;
+
         // Des plantes arrivées d'un autre appareil, ou un autre profil, changent le décompte.
         _autoSync.OnLocalDataChanged += RequestRefresh;
         _session.OnSessionChanged += RequestRefresh;
 
-        await RefreshAsync();
+        return RefreshAsync();
     }
 
     public void RequestRefresh() => _ = RefreshAsync();

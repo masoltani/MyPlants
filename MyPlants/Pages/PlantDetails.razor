@@ -56,6 +56,12 @@ else
                         @onclick="BackToPlants">
                     @SharedResource.PlantDetails_Button_Back
                 </button>
+
+                <button type="button"
+                        class="btn btn-outline-danger"
+                        @onclick="OpenDeleteDialog">
+                    @SharedResource.PlantDetails_Button_Delete
+                </button>
             </div>
         </div>
 
@@ -300,6 +306,47 @@ else
             </div>
         </div>
     }
+
+    @if (showDeleteDialog && plant is not null)
+    {
+        <div class="watering-modal-backdrop">
+            <div class="watering-modal"
+                 role="alertdialog"
+                 aria-modal="true"
+                 aria-labelledby="delete-modal-title"
+                 aria-describedby="delete-modal-message">
+
+                <h2 id="delete-modal-title" class="h5 mb-3">
+                    @SharedResource.PlantDetails_Delete_Title
+                </h2>
+
+                <p id="delete-modal-message" class="mb-0">
+                    @(string.Format(SharedResource.PlantDetails_Delete_Message, plant.Name))
+                </p>
+
+                <div class="d-flex justify-content-end gap-2 mt-4">
+                    <button type="button"
+                            class="btn btn-outline-secondary"
+                            @onclick="CancelDeleteDialog"
+                            disabled="@deleting">
+                        @SharedResource.Plants_Cancel
+                    </button>
+
+                    <button type="button"
+                            class="btn btn-danger"
+                            @onclick="ConfirmDelete"
+                            disabled="@deleting">
+                        @if (deleting)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2"
+                                  aria-hidden="true"></span>
+                        }
+                        @SharedResource.PlantDetails_Button_Delete
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
 }
 
 @code {
@@ -320,6 +367,10 @@ else
     private bool showWateringDialog;
 
     private bool savingWatering;
+
+    private bool showDeleteDialog;
+
+    private bool deleting;
 
     private DateTime selectedWateringDate = DateTime.Today;
 
@@ -432,6 +483,44 @@ else
 
         selectedWateringDate = DateTime.Today;
         showWateringDialog = true;
+    }
+
+    private void OpenDeleteDialog()
+    {
+        if (plant is null || deleting)
+            return;
+
+        showDeleteDialog = true;
+    }
+
+    private void CancelDeleteDialog()
+    {
+        if (deleting)
+            return;
+
+        showDeleteDialog = false;
+    }
+
+    private async Task ConfirmDelete()
+    {
+        if (plant is null || deleting)
+            return;
+
+        deleting = true;
+
+        try
+        {
+            await PlantService.DeletePlantAsync(plant.Id);
+        }
+        finally
+        {
+            deleting = false;
+        }
+
+        showDeleteDialog = false;
+
+        // La plante n'existe plus : on revient à la liste plutôt que de rester sur sa fiche.
+        BackToPlants();
     }
 
     private void CancelWateringDialog()

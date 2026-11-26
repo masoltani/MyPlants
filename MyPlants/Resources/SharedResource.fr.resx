@@ -246,6 +246,15 @@
   <data name="PlantDetails_Button_Edit" xml:space="preserve">
     <value>Modifier</value>
   </data>
+  <data name="PlantDetails_Button_Delete" xml:space="preserve">
+    <value>Supprimer</value>
+  </data>
+  <data name="PlantDetails_Delete_Title" xml:space="preserve">
+    <value>Supprimer cette plante ?</value>
+  </data>
+  <data name="PlantDetails_Delete_Message" xml:space="preserve">
+    <value>« {0} » et son historique d'arrosage seront supprimés. Cette action est irréversible.</value>
+  </data>
   <data name="PlantDetails_Button_Back" xml:space="preserve">
     <value>Retour</value>
   </data>

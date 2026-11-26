@@ -51,6 +51,6 @@ await app.Services.GetRequiredService<DateDisplayService>().InitializeAsync();
 await app.Services.GetRequiredService<IUserSessionService>().InitializeAsync();
 await app.Services.GetRequiredService<AutoSyncService>().InitializeAsync();
 await app.Services.GetRequiredService<ReminderService>().InitializeAsync();
-//await app.Services.GetRequiredService<DueCountService>().InitializeAsync();
+await app.Services.GetRequiredService<DueCountService>().InitializeAsync();
 
 await app.RunAsync();

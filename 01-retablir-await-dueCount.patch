@@ -1,0 +1,15 @@
+diff --git a/MyPlants/Program.cs b/MyPlants/Program.cs
+index d847c2f..f419fb9 100644
+--- a/MyPlants/Program.cs
++++ b/MyPlants/Program.cs
+@@ -51,9 +51,6 @@ await app.Services.GetRequiredService<DateDisplayService>().InitializeAsync();
+ await app.Services.GetRequiredService<IUserSessionService>().InitializeAsync();
+ await app.Services.GetRequiredService<AutoSyncService>().InitializeAsync();
+ await app.Services.GetRequiredService<ReminderService>().InitializeAsync();
+-
+-// Non attendu : le badge et l'instantané des rappels se calculent en arrière-plan, sans retarder le démarrage.
+-// L'abonnement aux synchronisations et aux changements de profil est créé tout de suite (voir DueCountService).
+-_ = app.Services.GetRequiredService<DueCountService>().InitializeAsync();
++await app.Services.GetRequiredService<DueCountService>().InitializeAsync();
+ 
+ await app.RunAsync();

@@ -27,8 +27,20 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # Un test rouge arrête le workflow : le job "deploy" ne démarre pas, le site en ligne reste inchangé.
+      - name: Test (.NET)
+        run: dotnet test MyPlants.Tests/MyPlants.Tests.csproj -c Release
+
+      - name: Test (JavaScript)
+        run: node --test "MyPlants.Tests/js/*.test.mjs"
+
       - name: Publish
-        run: dotnet publish -c Release -o release
+        run: dotnet publish MyPlants/MyPlants.csproj -c Release -o release
 
       - name: Configure base href for GitHub Pages
         run: |

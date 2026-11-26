@@ -1,0 +1,47 @@
+name: CI
+
+# Vérifie chaque branche et chaque pull request avant qu'elle n'arrive sur master.
+# Le déploiement sur GitHub Pages (deploy.yml) refait ces tests : un test rouge ne peut pas être publié.
+
+on:
+  push:
+    branches-ignore:
+      - master
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Test (.NET)
+        run: dotnet test MyPlants.Tests/MyPlants.Tests.csproj -c Release
+
+      - name: Test (JavaScript)
+        run: node --test "MyPlants.Tests/js/*.test.mjs"
+
+      # Vérifie aussi que l'application se publie, comme le fera le déploiement.
+      - name: Publish
+        run: dotnet publish MyPlants/MyPlants.csproj -c Release -o release

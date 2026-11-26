@@ -8,81 +8,33 @@ namespace MyPlants.Services;
 public sealed class PlantService : IPlantService
 {
     private readonly IPlantRepository _repository;
-    private readonly ISupabasePlantRepository _cloudRepository;
-    private readonly OnlineOfflineService _onlineOffline;
     private readonly IPlantBusiness _business;
     private readonly IUserSessionService _userSessionService;
     private readonly IDueCountRefresher _dueCount;
 
     public PlantService(
         IPlantRepository repository,
-        ISupabasePlantRepository cloudRepository,
-        OnlineOfflineService onlineOffline,
         IPlantBusiness business,
         IUserSessionService userSessionService,
         IDueCountRefresher dueCount)
     {
         _repository = repository;
-        _cloudRepository = cloudRepository;
-        _onlineOffline = onlineOffline;
         _business = business;
         _userSessionService = userSessionService;
         _dueCount = dueCount;
     }
 
-    /// <summary>Essaie d'utiliser le cloud d'abord, puis bascule sur IndexedDB en cas d'erreur réseau.</summary>
-    private async Task<IReadOnlyList<Plant>> GetPlantsWithFallbackAsync()
+    /// <summary>
+    /// Plantes de l'appareil (IndexedDB) pour le profil courant. Le cloud n'est jamais lu ici : seule la
+    /// synchronisation (PlantSyncService) l'interroge. Ainsi les modifications locales en attente restent
+    /// visibles et l'affichage ne dépend pas du réseau.
+    /// </summary>
+    public async Task<IReadOnlyList<Plant>> GetPlantsAsync()
     {
-        // Si déjà détecté hors ligne, utiliser directement IndexedDB
-        if (!_onlineOffline.IsOnline)
-        {
-            LoggingService.LogInfo("Mode offline : chargement des plantes depuis IndexedDB");
-            return await _repository.GetAllAsync();
-        }
+        var plants = await _repository.GetAllAsync();
 
-        // Si l'utilisateur n'est pas connecté à Supabase, utiliser IndexedDB (compte local)
-        if (!_userSessionService.IsLoggedIn)
-        {
-            LoggingService.LogInfo("Compte local : chargement des plantes depuis IndexedDB");
-            return await _repository.GetAllAsync();
-        }
-
-        try
-        {
-            LoggingService.LogInfo("Tentative de chargement des plantes depuis Supabase...");
-            return await _cloudRepository.GetAllAsync();
-        }
-        catch (Exception ex) when (IsNetworkError(ex))
-        {
-            // Fallback sur IndexedDB si erreur réseau
-            LoggingService.LogWarning($"Erreur réseau Supabase, basculement sur IndexedDB: {ex.Message}");
-            return await _repository.GetAllAsync();
-        }
-        catch (Exception ex)
-        {
-            // Erreur non-réseau : re-lever l'exception
-            LoggingService.LogError($"Erreur non-réseau lors du chargement des plantes", ex);
-            throw;
-        }
-    }
-
-    private static bool IsNetworkError(Exception ex)
-    {
-        // Détecte les erreurs réseau ET les erreurs d'initialisation Supabase
-        var message = ex.Message;
-
-        return ex is HttpRequestException
-            || message.Contains("network", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("offline", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("503", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("supabase", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("n'est pas initialisé", StringComparison.OrdinalIgnoreCase)
-            || ex.GetType().Name.Contains("JSException"); // Erreurs JavaScript comme "Le client Supabase n'est pas initialisé"
-    }
-
-    public Task<IReadOnlyList<Plant>> GetPlantsAsync()
-    {
-        return GetPlantsWithFallbackAsync();
+        // Filet de sécurité : une plante supprimée n'est jamais affichée, quelle que soit la source.
+        return plants.Where(plant => plant.DeletedAt is null).ToList();
     }
 
     public Task<Plant?> GetPlantAsync(Guid id)
@@ -121,6 +73,17 @@ public sealed class PlantService : IPlantService
         plant.IsArchived = true;
 
         await _repository.UpdateAsync(plant);
+
+        _dueCount.RequestRefresh();
+    }
+
+    /// <summary>
+    /// Supprime la plante (suppression logique : elle reste en base, marquée supprimée et « à envoyer »,
+    /// pour que la suppression parte au cloud puis aux autres appareils à la prochaine synchronisation).
+    /// </summary>
+    public async Task DeletePlantAsync(Guid id)
+    {
+        await _repository.DeleteAsync(id);
 
         _dueCount.RequestRefresh();
     }

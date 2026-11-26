@@ -1,0 +1,1802 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+new file mode 100644
+index 0000000..455307b
+--- /dev/null
++++ b/.github/workflows/ci.yml
+@@ -0,0 +1,47 @@
++name: CI
++
++# Vérifie chaque branche et chaque pull request avant qu'elle n'arrive sur master.
++# Le déploiement sur GitHub Pages (deploy.yml) refait ces tests : un test rouge ne peut pas être publié.
++
++on:
++  push:
++    branches-ignore:
++      - master
++  pull_request:
++  workflow_dispatch:
++
++permissions:
++  contents: read
++
++concurrency:
++  group: ci-${{ github.workflow }}-${{ github.ref }}
++  cancel-in-progress: true
++
++jobs:
++  test:
++    runs-on: ubuntu-latest
++    timeout-minutes: 15
++
++    steps:
++      - name: Checkout
++        uses: actions/checkout@v4
++
++      - name: Setup .NET
++        uses: actions/setup-dotnet@v4
++        with:
++          dotnet-version: '10.0.x'
++
++      - name: Setup Node.js
++        uses: actions/setup-node@v4
++        with:
++          node-version: '22'
++
++      - name: Test (.NET)
++        run: dotnet test MyPlants.Tests/MyPlants.Tests.csproj -c Release
++
++      - name: Test (JavaScript)
++        run: node --test "MyPlants.Tests/js/*.test.mjs"
++
++      # Vérifie aussi que l'application se publie, comme le fera le déploiement.
++      - name: Publish
++        run: dotnet publish MyPlants/MyPlants.csproj -c Release -o release
+diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
+index 313fa62..c8cb958 100644
+--- a/.github/workflows/deploy.yml
++++ b/.github/workflows/deploy.yml
+@@ -27,8 +27,20 @@ jobs:
+         with:
+           dotnet-version: '10.0.x'
+ 
++      - name: Setup Node.js
++        uses: actions/setup-node@v4
++        with:
++          node-version: '22'
++
++      # Un test rouge arrête le workflow : le job "deploy" ne démarre pas, le site en ligne reste inchangé.
++      - name: Test (.NET)
++        run: dotnet test MyPlants.Tests/MyPlants.Tests.csproj -c Release
++
++      - name: Test (JavaScript)
++        run: node --test "MyPlants.Tests/js/*.test.mjs"
++
+       - name: Publish
+-        run: dotnet publish -c Release -o release
++        run: dotnet publish MyPlants/MyPlants.csproj -c Release -o release
+ 
+       - name: Configure base href for GitHub Pages
+         run: |
+diff --git a/MyPlants.Tests/Businesses/CloudErrorClassifierTests.cs b/MyPlants.Tests/Businesses/CloudErrorClassifierTests.cs
+new file mode 100644
+index 0000000..0070ba1
+--- /dev/null
++++ b/MyPlants.Tests/Businesses/CloudErrorClassifierTests.cs
+@@ -0,0 +1,58 @@
++using Microsoft.JSInterop;
++
++using MyPlants.Businesses;
++
++namespace MyPlants.Tests.Businesses;
++
++public class CloudErrorClassifierTests
++{
++    [Theory]
++    [InlineData("[cloud:network] TypeError: Failed to fetch", CloudErrorKind.Network)]
++    [InlineData("[cloud:auth] JWT expired", CloudErrorKind.Auth)]
++    [InlineData("[cloud:rls] new row violates row-level security policy", CloudErrorKind.Rls)]
++    [InlineData("[cloud:unknown] column x does not exist", CloudErrorKind.Unknown)]
++    public void A_tagged_JavaScript_error_has_the_type_of_its_tag(string message, CloudErrorKind expected)
++    {
++        Assert.Equal(expected, CloudErrorClassifier.Classify(new JSException(message)));
++    }
++
++    // Blazor ajoute la trace JavaScript après le message, et certains navigateurs un préfixe « Error: ».
++    [Fact]
++    public void The_tag_is_found_even_with_a_prefix_and_a_stack_trace()
++    {
++        var exception = new JSException("Error: [cloud:network] Failed to fetch\n    at run (cloudErrors.js:80:5)");
++
++        Assert.True(CloudErrorClassifier.IsNetworkError(exception));
++    }
++
++    // A6 : ni un texte qui parle de réseau, ni une JSException quelconque ne sont une panne réseau.
++    [Theory]
++    [InlineData("Le client Supabase n'est pas initialisé.")]
++    [InlineData("supabase network offline 503")]
++    [InlineData("Failed to fetch")]
++    [InlineData("")]
++    public void An_untagged_JavaScript_error_is_unknown(string message)
++    {
++        var exception = new JSException(message);
++
++        Assert.Equal(CloudErrorKind.Unknown, CloudErrorClassifier.Classify(exception));
++        Assert.False(CloudErrorClassifier.IsNetworkError(exception));
++    }
++
++    [Fact]
++    public void An_HTTP_request_failure_is_a_network_error()
++    {
++        Assert.True(CloudErrorClassifier.IsNetworkError(new HttpRequestException("connexion refusée")));
++    }
++
++    [Theory]
++    [InlineData("network")]
++    [InlineData("offline")]
++    [InlineData("503")]
++    public void Other_exceptions_are_unknown_whatever_their_message(string message)
++    {
++        var exception = new InvalidOperationException(message);
++
++        Assert.Equal(CloudErrorKind.Unknown, CloudErrorClassifier.Classify(exception));
++    }
++}
+diff --git a/MyPlants.Tests/Businesses/PlantSyncPlannerTests.cs b/MyPlants.Tests/Businesses/PlantSyncPlannerTests.cs
+index 84d7881..61fd60a 100644
+--- a/MyPlants.Tests/Businesses/PlantSyncPlannerTests.cs
++++ b/MyPlants.Tests/Businesses/PlantSyncPlannerTests.cs
+@@ -118,6 +118,36 @@ public class PlantSyncPlannerTests
+         Assert.Empty(plan.ToPush);
+     }
+ 
++    // D1 : une suppression faite ici part au cloud, comme n'importe quelle modification en attente.
++    [Fact]
++    public void Local_deletion_not_yet_sent_is_pushed()
++    {
++        var id = Guid.NewGuid();
++        var cloud = MakePlant(id, updatedAt: T0, isSynced: true);
++        var local = MakePlant(id, updatedAt: T0.AddMinutes(5), isSynced: false, deletedAt: T0.AddMinutes(5));
++
++        var plan = PlantSyncPlanner.Plan([local], [cloud]);
++
++        var pushed = Assert.Single(plan.ToPush);
++        Assert.NotNull(pushed.DeletedAt);
++        Assert.Empty(plan.ToPull);
++    }
++
++    // D1 : une suppression faite sur un autre appareil arrive ici et masque la plante.
++    [Fact]
++    public void Deletion_made_on_another_device_is_pulled()
++    {
++        var id = Guid.NewGuid();
++        var local = MakePlant(id, updatedAt: T0, isSynced: true);
++        var cloud = MakePlant(id, updatedAt: T0.AddMinutes(5), isSynced: true, deletedAt: T0.AddMinutes(5));
++
++        var plan = PlantSyncPlanner.Plan([local], [cloud]);
++
++        var pulled = Assert.Single(plan.ToPull);
++        Assert.NotNull(pulled.DeletedAt);
++        Assert.Empty(plan.ToPush);
++    }
++
+     [Fact]
+     public void Versions_are_compared_as_instants_whatever_their_time_zone_kind()
+     {
+diff --git a/MyPlants.Tests/Fakes/FakeJsRuntime.cs b/MyPlants.Tests/Fakes/FakeJsRuntime.cs
+new file mode 100644
+index 0000000..ced818d
+--- /dev/null
++++ b/MyPlants.Tests/Fakes/FakeJsRuntime.cs
+@@ -0,0 +1,22 @@
++using Microsoft.JSInterop;
++
++namespace MyPlants.Tests.Fakes;
++
++/// <summary>
++/// Environnement JavaScript factice : chaque appel réussit tout de suite, sans rien faire,
++/// et son nom est mémorisé. Suffit pour les services dont le JavaScript n'est qu'un détail.
++/// </summary>
++public sealed class FakeJsRuntime : IJSRuntime
++{
++    public List<string> Calls { get; } = [];
++
++    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
++    {
++        Calls.Add(identifier);
++
++        return ValueTask.FromResult(default(TValue)!);
++    }
++
++    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
++        InvokeAsync<TValue>(identifier, args);
++}
+diff --git a/MyPlants.Tests/Fakes/FakePlantRepository.cs b/MyPlants.Tests/Fakes/FakePlantRepository.cs
+new file mode 100644
+index 0000000..ce23c7d
+--- /dev/null
++++ b/MyPlants.Tests/Fakes/FakePlantRepository.cs
+@@ -0,0 +1,113 @@
++using MyPlants.Interfaces.IRepositories;
++using MyPlants.Models;
++
++namespace MyPlants.Tests.Fakes;
++
++/// <summary>
++/// Dépôt de plantes en mémoire, pour tester les services sans navigateur.
++/// Reproduit les règles de indexedDb.js : une plante supprimée n'est plus visible,
++/// et toute écriture la marque « à envoyer » (IsSynced = false).
++/// </summary>
++public sealed class FakePlantRepository : IPlantRepository
++{
++    public List<Plant> Plants { get; } = [];
++
++    public List<Watering> Waterings { get; } = [];
++
++    /// <summary>Vrai pour simuler une source qui renverrait aussi les plantes supprimées.</summary>
++    public bool ReturnDeletedPlants { get; set; }
++
++    /// <summary>Nombre de lectures de la liste, pour vérifier qu'un rafraîchissement a eu lieu.</summary>
++    public int GetAllCalls { get; private set; }
++
++    public Task<IReadOnlyList<Plant>> GetAllAsync()
++    {
++        GetAllCalls++;
++
++        var visible = Plants.Where(plant => ReturnDeletedPlants || plant.DeletedAt is null).ToList();
++
++        return Task.FromResult<IReadOnlyList<Plant>>(visible);
++    }
++
++    public Task<Plant?> GetByIdAsync(Guid id) =>
++        Task.FromResult(Plants.FirstOrDefault(plant => plant.Id == id && plant.DeletedAt is null));
++
++    public Task AddAsync(Plant plant)
++    {
++        plant.IsSynced = false;
++        Plants.Add(plant);
++
++        return Task.CompletedTask;
++    }
++
++    public Task UpdateAsync(Plant plant)
++    {
++        var index = Plants.FindIndex(existing => existing.Id == plant.Id);
++
++        if (index >= 0)
++        {
++            plant.UpdatedAt = DateTime.UtcNow;
++            plant.IsSynced = false;
++            Plants[index] = plant;
++        }
++
++        return Task.CompletedTask;
++    }
++
++    public Task DeleteAsync(Guid id)
++    {
++        var plant = Plants.FirstOrDefault(existing => existing.Id == id);
++
++        if (plant is not null)
++        {
++            var now = DateTime.UtcNow;
++
++            plant.DeletedAt = now;
++            plant.UpdatedAt = now;
++            plant.IsSynced = false;
++        }
++
++        return Task.CompletedTask;
++    }
++
++    public Task<IReadOnlyList<Plant>> GetUnsyncedAsync() =>
++        Task.FromResult<IReadOnlyList<Plant>>(Plants.Where(plant => !plant.IsSynced).ToList());
++
++    public Task MarkAsSyncedAsync(Guid id, DateTime? expectedUpdatedAt = null)
++    {
++        var plant = Plants.FirstOrDefault(existing => existing.Id == id);
++
++        if (plant is not null && (expectedUpdatedAt is null || plant.UpdatedAt == expectedUpdatedAt))
++            plant.IsSynced = true;
++
++        return Task.CompletedTask;
++    }
++
++    public Task UpsertFromCloudAsync(Plant plant, DateTime? expectedLocalUpdatedAt = null)
++    {
++        plant.IsSynced = true;
++
++        var index = Plants.FindIndex(existing => existing.Id == plant.Id);
++
++        if (index >= 0)
++            Plants[index] = plant;
++        else
++            Plants.Add(plant);
++
++        return Task.CompletedTask;
++    }
++
++    public Task<IReadOnlyList<Watering>> GetWateringHistoryAsync(Guid plantId) =>
++        Task.FromResult<IReadOnlyList<Watering>>(Waterings.Where(watering => watering.PlantId == plantId).ToList());
++
++    public Task AddWateringAsync(Watering watering)
++    {
++        Waterings.Add(watering);
++
++        return Task.CompletedTask;
++    }
++
++    public Task<int> ImportGuestPlantsAsync(string targetProfileId) => Task.FromResult(0);
++
++    public Task<bool> HasGuestPlantsAsync() => Task.FromResult(false);
++}
+diff --git a/MyPlants.Tests/Fakes/Stubs.cs b/MyPlants.Tests/Fakes/Stubs.cs
+new file mode 100644
+index 0000000..ffb02ba
+--- /dev/null
++++ b/MyPlants.Tests/Fakes/Stubs.cs
+@@ -0,0 +1,67 @@
++using MyPlants.Interfaces.IServices;
++using MyPlants.Models;
++
++namespace MyPlants.Tests.Fakes;
++
++/// <summary>Session minimale pour les tests : l'état de connexion se règle directement.</summary>
++public sealed class StubUserSession : IUserSessionService
++{
++    public bool IsLoggedIn { get; set; }
++
++    public string? UserId { get; set; }
++
++    public string? Email { get; set; }
++
++    public string? ProfileId { get; set; } = "guest";
++
++    public string? LastError { get; set; }
++
++    public AuthLinkStatus AuthLink { get; set; } = AuthLinkStatus.None;
++
++    public event Action? OnSessionChanged;
++
++    /// <summary>Simule une connexion, une déconnexion ou un changement de profil.</summary>
++    public void RaiseSessionChanged() => OnSessionChanged?.Invoke();
++
++    public Task InitializeAsync() => Task.CompletedTask;
++
++    public Task<bool> LoginAsync(string username, string password) => Task.FromResult(false);
++
++    public Task LogoutAsync() => Task.CompletedTask;
++
++    public Task<bool> RequestPasswordResetAsync(string email) => Task.FromResult(false);
++
++    public Task<bool> UpdatePasswordAsync(string newPassword) => Task.FromResult(false);
++
++    public Task<SignUpResult> SignUpAsync(string email, string password) => Task.FromResult(SignUpResult.Failed);
++}
++
++/// <summary>Préférences en mémoire.</summary>
++public sealed class StubPreferences : IPreferencesService
++{
++    private readonly Dictionary<string, string> _values = [];
++
++    public Task<string?> GetAsync(string key) =>
++        Task.FromResult(_values.TryGetValue(key, out var value) ? value : null);
++
++    public Task SetAsync(string key, string value)
++    {
++        _values[key] = value;
++
++        return Task.CompletedTask;
++    }
++}
++
++/// <summary>Synchronisation factice : ne fait rien et indique qu'aucune donnée locale n'a changé.</summary>
++public sealed class StubPlantSync : IPlantSyncService
++{
++    public Task<SyncResult> SyncAsync() => Task.FromResult(new SyncResult(false));
++}
++
++/// <summary>Compte les demandes de mise à jour du badge.</summary>
++public sealed class CountingDueCountRefresher : IDueCountRefresher
++{
++    public int Requests { get; private set; }
++
++    public void RequestRefresh() => Requests++;
++}
+diff --git a/MyPlants.Tests/Services/DueCountServiceTests.cs b/MyPlants.Tests/Services/DueCountServiceTests.cs
+new file mode 100644
+index 0000000..aab3da4
+--- /dev/null
++++ b/MyPlants.Tests/Services/DueCountServiceTests.cs
+@@ -0,0 +1,82 @@
++using MyPlants.Models;
++using MyPlants.Services;
++using MyPlants.Tests.Fakes;
++
++namespace MyPlants.Tests.Services;
++
++public class DueCountServiceTests
++{
++    private static (DueCountService Service, FakePlantRepository Plants, StubUserSession Session) Create()
++    {
++        var js = new FakeJsRuntime();
++        var plants = new FakePlantRepository();
++        var session = new StubUserSession();
++        var preferences = new StubPreferences();
++
++        var autoSync = new AutoSyncService(js, new StubPlantSync(), session, preferences);
++        var reminders = new ReminderService(preferences, plants, session, js, new LocalizationService(js));
++
++        return (new DueCountService(plants, js, autoSync, session, reminders), plants, session);
++    }
++
++    // Intervalle de 3 jours : arrosée il y a 5 jours, elle est en retard ; arrosée aujourd'hui, elle ne l'est pas.
++    private static Plant Overdue() =>
++        new() { Name = "En retard", WateringInterval = 3, LastWatered = DateTime.Today.AddDays(-5) };
++
++    private static Plant UpToDate() =>
++        new() { Name = "À jour", WateringInterval = 3, LastWatered = DateTime.Today };
++
++    [Fact]
++    public async Task InitializeAsync_counts_the_plants_to_water()
++    {
++        var (service, plants, _) = Create();
++        plants.Plants.Add(Overdue());
++        plants.Plants.Add(UpToDate());
++
++        await service.InitializeAsync();
++
++        Assert.Equal(1, service.Count);
++    }
++
++    // A2 : un changement de profil (connexion, déconnexion) met le décompte à jour sans navigation.
++    [Fact]
++    public async Task A_session_change_refreshes_the_count()
++    {
++        var (service, plants, session) = Create();
++        await service.InitializeAsync();
++        Assert.Equal(0, service.Count);
++
++        plants.Plants.Add(Overdue());
++        session.RaiseSessionChanged();
++
++        Assert.Equal(1, service.Count);
++    }
++
++    // A2 : initialiser deux fois ne doit pas créer deux abonnements (deux rafraîchissements par événement).
++    [Fact]
++    public async Task Initializing_twice_does_not_subscribe_twice()
++    {
++        var (service, plants, session) = Create();
++        await service.InitializeAsync();
++        await service.InitializeAsync();
++
++        var readsBefore = plants.GetAllCalls;
++        session.RaiseSessionChanged();
++
++        Assert.Equal(readsBefore + 1, plants.GetAllCalls);
++    }
++
++    [Fact]
++    public async Task Disposing_stops_the_refreshes()
++    {
++        var (service, plants, session) = Create();
++        await service.InitializeAsync();
++
++        service.Dispose();
++
++        var readsBefore = plants.GetAllCalls;
++        session.RaiseSessionChanged();
++
++        Assert.Equal(readsBefore, plants.GetAllCalls);
++    }
++}
+diff --git a/MyPlants.Tests/Services/PlantServiceTests.cs b/MyPlants.Tests/Services/PlantServiceTests.cs
+new file mode 100644
+index 0000000..a8b55a7
+--- /dev/null
++++ b/MyPlants.Tests/Services/PlantServiceTests.cs
+@@ -0,0 +1,92 @@
++using MyPlants.Businesses;
++using MyPlants.Models;
++using MyPlants.Services;
++using MyPlants.Tests.Fakes;
++
++namespace MyPlants.Tests.Services;
++
++public class PlantServiceTests
++{
++    private static (PlantService Service, FakePlantRepository Repository, CountingDueCountRefresher Refresher) Create(
++        bool loggedIn = false)
++    {
++        var repository = new FakePlantRepository();
++        var refresher = new CountingDueCountRefresher();
++        var session = new StubUserSession
++        {
++            IsLoggedIn = loggedIn,
++            UserId = loggedIn ? "user-1" : null,
++            ProfileId = loggedIn ? "account:user-1" : "guest"
++        };
++
++        var service = new PlantService(repository, new PlantBusiness(), session, refresher);
++
++        return (service, repository, refresher);
++    }
++
++    // A1 : la liste vient toujours de l'appareil, connecté ou non ; les modifications locales
++    // non encore synchronisées doivent donc y apparaître.
++    [Theory]
++    [InlineData(false)]
++    [InlineData(true)]
++    public async Task GetPlantsAsync_returns_local_plants_including_unsynced_changes(bool loggedIn)
++    {
++        var (service, repository, _) = Create(loggedIn);
++        repository.Plants.Add(new Plant { Name = "Monstera", IsSynced = false });
++        repository.Plants.Add(new Plant { Name = "Ficus", IsSynced = true });
++
++        var plants = await service.GetPlantsAsync();
++
++        Assert.Equal(2, plants.Count);
++        Assert.Contains(plants, plant => plant.Name == "Monstera");
++        Assert.Contains(plants, plant => plant.Name == "Ficus");
++    }
++
++    // D1 : la plante disparaît des listes et de la fiche, mais reste « à envoyer » pour que la
++    // suppression parte au cloud ; le badge est recalculé.
++    [Fact]
++    public async Task DeletePlantAsync_hides_the_plant_and_queues_the_deletion_for_sync()
++    {
++        var (service, repository, refresher) = Create(loggedIn: true);
++        var plant = new Plant { Name = "Monstera", IsSynced = true };
++        repository.Plants.Add(plant);
++
++        await service.DeletePlantAsync(plant.Id);
++
++        Assert.Empty(await service.GetPlantsAsync());
++        Assert.Null(await service.GetPlantAsync(plant.Id));
++        Assert.NotNull(plant.DeletedAt);
++        Assert.False(plant.IsSynced);
++        Assert.Equal(1, refresher.Requests);
++    }
++
++    [Fact]
++    public async Task DeletePlantAsync_keeps_the_other_plants()
++    {
++        var (service, repository, _) = Create();
++        var deleted = new Plant { Name = "Ficus" };
++        var kept = new Plant { Name = "Aloe" };
++        repository.Plants.Add(deleted);
++        repository.Plants.Add(kept);
++
++        await service.DeletePlantAsync(deleted.Id);
++
++        var remaining = Assert.Single(await service.GetPlantsAsync());
++        Assert.Equal("Aloe", remaining.Name);
++    }
++
++    // A1 : même si la source renvoyait une plante supprimée, elle n'est jamais affichée.
++    [Fact]
++    public async Task GetPlantsAsync_never_returns_deleted_plants()
++    {
++        var (service, repository, _) = Create(loggedIn: true);
++        repository.ReturnDeletedPlants = true;
++        repository.Plants.Add(new Plant { Name = "Visible" });
++        repository.Plants.Add(new Plant { Name = "Supprimée", DeletedAt = DateTime.UtcNow });
++
++        var plants = await service.GetPlantsAsync();
++
++        var plant = Assert.Single(plants);
++        Assert.Equal("Visible", plant.Name);
++    }
++}
+diff --git a/MyPlants.Tests/js/cloudErrors.test.mjs b/MyPlants.Tests/js/cloudErrors.test.mjs
+new file mode 100644
+index 0000000..7176a86
+--- /dev/null
++++ b/MyPlants.Tests/js/cloudErrors.test.mjs
+@@ -0,0 +1,82 @@
++// Tests de MyPlants/wwwroot/js/cloudErrors.js (classement des erreurs du cloud).
++// Lancement, depuis la racine du dépôt : node --test "MyPlants.Tests/js/*.test.mjs"
++//
++// Le module est un module ES dans un dossier sans package.json : il est chargé par une URL « data: »
++// pour que Node l'accepte sans rien configurer.
++
++import assert from "node:assert/strict";
++import { readFileSync } from "node:fs";
++import { test } from "node:test";
++
++const source = readFileSync(new URL("../../MyPlants/wwwroot/js/cloudErrors.js", import.meta.url), "utf8");
++
++const { classifyCloudError, cloudError, run, toCloudError } = await import(
++    "data:text/javascript;base64," + Buffer.from(source).toString("base64"));
++
++test("une requête partie sans réponse est une panne réseau", () => {
++    assert.equal(classifyCloudError({ message: "TypeError: Failed to fetch" }, 0), "network");
++    assert.equal(classifyCloudError({ message: "TypeError: Failed to fetch" }), "network");
++});
++
++test("les messages réseau de Firefox et de Safari sont reconnus", () => {
++    assert.equal(classifyCloudError({ message: "NetworkError when attempting to fetch resource." }), "network");
++    assert.equal(classifyCloudError({ message: "Load failed" }), "network");
++});
++
++test("les statuts 502, 503 et 504 sont des pannes réseau", () => {
++    for (const status of [502, 503, 504]) {
++        assert.equal(classifyCloudError({ message: "Application en mode hors ligne" }, status), "network");
++    }
++});
++
++test("une session expirée est une erreur d'authentification", () => {
++    assert.equal(classifyCloudError({ message: "JWT expired", code: "PGRST301" }, 401), "auth");
++    assert.equal(classifyCloudError({ message: "autre", code: "PGRST301" }), "auth");
++    assert.equal(classifyCloudError({ name: "AuthSessionMissingError", message: "x" }), "auth");
++});
++
++test("une politique RLS qui refuse est une erreur de droits", () => {
++    const error = { message: "new row violates row-level security policy for table \"plants\"", code: "42501" };
++
++    assert.equal(classifyCloudError(error, 403), "rls");
++    assert.equal(classifyCloudError(error), "rls");
++});
++
++test("les autres erreurs, dont un bug JavaScript, restent inconnues", () => {
++    assert.equal(classifyCloudError({ message: "column x does not exist", code: "42703" }, 400), "unknown");
++    assert.equal(classifyCloudError({ message: "Erreur interne" }, 500), "unknown");
++    assert.equal(classifyCloudError(new TypeError("x is undefined")), "unknown");
++});
++
++test("le réseau l'emporte sur l'authentification", () => {
++    assert.equal(classifyCloudError({ name: "AuthRetryableFetchError", message: "Failed to fetch" }, 0), "network");
++});
++
++test("toCloudError étiquette le message, une seule fois", () => {
++    const tagged = toCloudError({ message: "JWT expired" }, 401);
++
++    assert.equal(tagged.message, "[cloud:auth] JWT expired");
++    assert.equal(toCloudError(tagged).message, "[cloud:auth] JWT expired");
++});
++
++test("cloudError fabrique une erreur étiquetée", () => {
++    assert.equal(cloudError("auth", "Une connexion est nécessaire.").message, "[cloud:auth] Une connexion est nécessaire.");
++});
++
++test("run étiquette une exception levée par la requête", async () => {
++    await assert.rejects(
++        run(() => Promise.reject(new TypeError("Failed to fetch"))),
++        { message: "[cloud:network] Failed to fetch" });
++});
++
++test("run étiquette une erreur renvoyée par la requête", async () => {
++    await assert.rejects(
++        run(async () => ({ error: { message: "JWT expired", code: "PGRST301" }, status: 401 })),
++        { message: "[cloud:auth] JWT expired" });
++});
++
++test("run renvoie le résultat d'une requête réussie", async () => {
++    const result = await run(async () => ({ data: [1, 2], error: null, status: 200 }));
++
++    assert.deepEqual(result.data, [1, 2]);
++});
+diff --git a/MyPlants/Businesses/CloudErrorClassifier.cs b/MyPlants/Businesses/CloudErrorClassifier.cs
+new file mode 100644
+index 0000000..9d92c12
+--- /dev/null
++++ b/MyPlants/Businesses/CloudErrorClassifier.cs
+@@ -0,0 +1,74 @@
++using System.Text.RegularExpressions;
++
++using Microsoft.JSInterop;
++
++namespace MyPlants.Businesses;
++
++/// <summary>Type d'une erreur venue du cloud (Supabase).</summary>
++public enum CloudErrorKind
++{
++    /// <summary>
++    /// Erreur non reconnue : un bug ou une réponse inattendue.
++    /// Elle n'est jamais prise pour une panne réseau, afin de ne pas être masquée.
++    /// </summary>
++    Unknown,
++
++    /// <summary>Réseau coupé ou serveur injoignable : l'utilisateur continue en local et réessaie plus tard.</summary>
++    Network,
++
++    /// <summary>Session absente ou expirée : une nouvelle connexion est nécessaire.</summary>
++    Auth,
++
++    /// <summary>Accès refusé par les règles de sécurité du serveur (RLS).</summary>
++    Rls
++}
++
++/// <summary>
++/// Classe les erreurs du cloud par type. Remplace la recherche de mots dans les messages d'erreur.
++/// Classe pure (aucun accès réseau ni stockage), comme <see cref="PlantSyncPlanner"/>.
++///
++/// Contrat avec wwwroot/js/cloudErrors.js : les fonctions JavaScript qui parlent à Supabase lèvent des
++/// erreurs dont le message contient une étiquette « [cloud:network] », « [cloud:auth] », « [cloud:rls] »
++/// ou « [cloud:unknown] ». Une exception JavaScript sans étiquette est donc de type inconnu.
++/// </summary>
++public static class CloudErrorClassifier
++{
++    private static readonly Regex Tag = new(
++        @"\[cloud:(?<kind>network|auth|rls|unknown)\]",
++        RegexOptions.CultureInvariant);
++
++    public static CloudErrorKind Classify(Exception exception)
++    {
++        ArgumentNullException.ThrowIfNull(exception);
++
++        return exception switch
++        {
++            HttpRequestException => CloudErrorKind.Network,
++            JSException => FromMessage(exception.Message),
++            _ => CloudErrorKind.Unknown
++        };
++    }
++
++    public static bool IsNetworkError(Exception exception) =>
++        Classify(exception) == CloudErrorKind.Network;
++
++    // L'étiquette est cherchée partout dans le message : selon le navigateur, il peut être précédé de « Error: ».
++    private static CloudErrorKind FromMessage(string? message)
++    {
++        if (string.IsNullOrEmpty(message))
++            return CloudErrorKind.Unknown;
++
++        var match = Tag.Match(message);
++
++        if (!match.Success)
++            return CloudErrorKind.Unknown;
++
++        return match.Groups["kind"].Value switch
++        {
++            "network" => CloudErrorKind.Network,
++            "auth" => CloudErrorKind.Auth,
++            "rls" => CloudErrorKind.Rls,
++            _ => CloudErrorKind.Unknown
++        };
++    }
++}
+diff --git a/MyPlants/Interfaces/IServices/IPlantService.cs b/MyPlants/Interfaces/IServices/IPlantService.cs
+index 92a38c5..2cb717e 100644
+--- a/MyPlants/Interfaces/IServices/IPlantService.cs
++++ b/MyPlants/Interfaces/IServices/IPlantService.cs
+@@ -9,6 +9,7 @@ public interface IPlantService
+     Task AddPlantAsync(Plant plant);
+     Task UpdatePlantAsync(Plant plant);
+     Task ArchivePlantAsync(Guid id);
++    Task DeletePlantAsync(Guid id);
+     Task<bool> WaterPlantAsync(Guid id);
+     Task<IReadOnlyList<Watering>> GetWateringHistoryAsync(Guid plantId);
+     Task<bool> WaterPlantAsync(Guid id, DateTime date);
+diff --git a/MyPlants/Pages/PlantDetails.razor b/MyPlants/Pages/PlantDetails.razor
+index 348a10a..23cd777 100644
+--- a/MyPlants/Pages/PlantDetails.razor
++++ b/MyPlants/Pages/PlantDetails.razor
+@@ -56,6 +56,12 @@ else
+                         @onclick="BackToPlants">
+                     @SharedResource.PlantDetails_Button_Back
+                 </button>
++
++                <button type="button"
++                        class="btn btn-outline-danger"
++                        @onclick="OpenDeleteDialog">
++                    @SharedResource.PlantDetails_Button_Delete
++                </button>
+             </div>
+         </div>
+ 
+@@ -300,6 +306,47 @@ else
+             </div>
+         </div>
+     }
++
++    @if (showDeleteDialog && plant is not null)
++    {
++        <div class="watering-modal-backdrop">
++            <div class="watering-modal"
++                 role="alertdialog"
++                 aria-modal="true"
++                 aria-labelledby="delete-modal-title"
++                 aria-describedby="delete-modal-message">
++
++                <h2 id="delete-modal-title" class="h5 mb-3">
++                    @SharedResource.PlantDetails_Delete_Title
++                </h2>
++
++                <p id="delete-modal-message" class="mb-0">
++                    @(string.Format(SharedResource.PlantDetails_Delete_Message, plant.Name))
++                </p>
++
++                <div class="d-flex justify-content-end gap-2 mt-4">
++                    <button type="button"
++                            class="btn btn-outline-secondary"
++                            @onclick="CancelDeleteDialog"
++                            disabled="@deleting">
++                        @SharedResource.Plants_Cancel
++                    </button>
++
++                    <button type="button"
++                            class="btn btn-danger"
++                            @onclick="ConfirmDelete"
++                            disabled="@deleting">
++                        @if (deleting)
++                        {
++                            <span class="spinner-border spinner-border-sm me-2"
++                                  aria-hidden="true"></span>
++                        }
++                        @SharedResource.PlantDetails_Button_Delete
++                    </button>
++                </div>
++            </div>
++        </div>
++    }
+ }
+ 
+ @code {
+@@ -321,6 +368,10 @@ else
+ 
+     private bool savingWatering;
+ 
++    private bool showDeleteDialog;
++
++    private bool deleting;
++
+     private DateTime selectedWateringDate = DateTime.Today;
+ 
+     private static string MaxWateringDate => DateTime.Today.ToString(HtmlDateFormat);
+@@ -434,6 +485,44 @@ else
+         showWateringDialog = true;
+     }
+ 
++    private void OpenDeleteDialog()
++    {
++        if (plant is null || deleting)
++            return;
++
++        showDeleteDialog = true;
++    }
++
++    private void CancelDeleteDialog()
++    {
++        if (deleting)
++            return;
++
++        showDeleteDialog = false;
++    }
++
++    private async Task ConfirmDelete()
++    {
++        if (plant is null || deleting)
++            return;
++
++        deleting = true;
++
++        try
++        {
++            await PlantService.DeletePlantAsync(plant.Id);
++        }
++        finally
++        {
++            deleting = false;
++        }
++
++        showDeleteDialog = false;
++
++        // La plante n'existe plus : on revient à la liste plutôt que de rester sur sa fiche.
++        BackToPlants();
++    }
++
+     private void CancelWateringDialog()
+     {
+         if (savingWatering)
+diff --git a/MyPlants/Program.cs b/MyPlants/Program.cs
+index c1ce2f8..d847c2f 100644
+--- a/MyPlants/Program.cs
++++ b/MyPlants/Program.cs
+@@ -51,6 +51,9 @@ await app.Services.GetRequiredService<DateDisplayService>().InitializeAsync();
+ await app.Services.GetRequiredService<IUserSessionService>().InitializeAsync();
+ await app.Services.GetRequiredService<AutoSyncService>().InitializeAsync();
+ await app.Services.GetRequiredService<ReminderService>().InitializeAsync();
+-//await app.Services.GetRequiredService<DueCountService>().InitializeAsync();
++
++// Non attendu : le badge et l'instantané des rappels se calculent en arrière-plan, sans retarder le démarrage.
++// L'abonnement aux synchronisations et aux changements de profil est créé tout de suite (voir DueCountService).
++_ = app.Services.GetRequiredService<DueCountService>().InitializeAsync();
+ 
+ await app.RunAsync();
+diff --git a/MyPlants/Resources/SharedResource.Designer.cs b/MyPlants/Resources/SharedResource.Designer.cs
+index 60c4c8f..4134a20 100644
+--- a/MyPlants/Resources/SharedResource.Designer.cs
++++ b/MyPlants/Resources/SharedResource.Designer.cs
+@@ -627,6 +627,33 @@ namespace MyPlants.Resources {
+             }
+         }
+         
++        /// <summary>
++        ///   Looks up a localized string similar to Delete.
++        /// </summary>
++        public static string PlantDetails_Button_Delete {
++            get {
++                return ResourceManager.GetString("PlantDetails_Button_Delete", resourceCulture);
++            }
++        }
++        
++        /// <summary>
++        ///   Looks up a localized string similar to Delete this plant?.
++        /// </summary>
++        public static string PlantDetails_Delete_Title {
++            get {
++                return ResourceManager.GetString("PlantDetails_Delete_Title", resourceCulture);
++            }
++        }
++        
++        /// <summary>
++        ///   Looks up a localized string similar to “{0}” and its watering history will be deleted. This cannot be undone..
++        /// </summary>
++        public static string PlantDetails_Delete_Message {
++            get {
++                return ResourceManager.GetString("PlantDetails_Delete_Message", resourceCulture);
++            }
++        }
++        
+         /// <summary>
+         ///   Recherche une chaîne localisée semblable à Date planted.
+         /// </summary>
+diff --git a/MyPlants/Resources/SharedResource.ar.resx b/MyPlants/Resources/SharedResource.ar.resx
+index 260a3dd..aa68abe 100644
+--- a/MyPlants/Resources/SharedResource.ar.resx
++++ b/MyPlants/Resources/SharedResource.ar.resx
+@@ -246,6 +246,15 @@
+   <data name="PlantDetails_Button_Edit" xml:space="preserve">
+     <value>تعديل</value>
+   </data>
++  <data name="PlantDetails_Button_Delete" xml:space="preserve">
++    <value>حذف</value>
++  </data>
++  <data name="PlantDetails_Delete_Title" xml:space="preserve">
++    <value>حذف هذه النبتة؟</value>
++  </data>
++  <data name="PlantDetails_Delete_Message" xml:space="preserve">
++    <value>سيتم حذف النبتة «{0}» وتاريخ السقي الخاص بها. لا يمكن التراجع عن هذا الإجراء.</value>
++  </data>
+   <data name="PlantDetails_Button_Back" xml:space="preserve">
+     <value>عودة إلى الوراء</value>
+   </data>
+diff --git a/MyPlants/Resources/SharedResource.fr.resx b/MyPlants/Resources/SharedResource.fr.resx
+index 34725f1..ce34375 100644
+--- a/MyPlants/Resources/SharedResource.fr.resx
++++ b/MyPlants/Resources/SharedResource.fr.resx
+@@ -246,6 +246,15 @@
+   <data name="PlantDetails_Button_Edit" xml:space="preserve">
+     <value>Modifier</value>
+   </data>
++  <data name="PlantDetails_Button_Delete" xml:space="preserve">
++    <value>Supprimer</value>
++  </data>
++  <data name="PlantDetails_Delete_Title" xml:space="preserve">
++    <value>Supprimer cette plante ?</value>
++  </data>
++  <data name="PlantDetails_Delete_Message" xml:space="preserve">
++    <value>« {0} » et son historique d'arrosage seront supprimés. Cette action est irréversible.</value>
++  </data>
+   <data name="PlantDetails_Button_Back" xml:space="preserve">
+     <value>Retour</value>
+   </data>
+diff --git a/MyPlants/Resources/SharedResource.resx b/MyPlants/Resources/SharedResource.resx
+index 441cf13..0256d0f 100644
+--- a/MyPlants/Resources/SharedResource.resx
++++ b/MyPlants/Resources/SharedResource.resx
+@@ -246,6 +246,15 @@
+   <data name="PlantDetails_Button_Edit" xml:space="preserve">
+     <value>Edit</value>
+   </data>
++  <data name="PlantDetails_Button_Delete" xml:space="preserve">
++    <value>Delete</value>
++  </data>
++  <data name="PlantDetails_Delete_Title" xml:space="preserve">
++    <value>Delete this plant?</value>
++  </data>
++  <data name="PlantDetails_Delete_Message" xml:space="preserve">
++    <value>“{0}” and its watering history will be deleted. This cannot be undone.</value>
++  </data>
+   <data name="PlantDetails_Button_Back" xml:space="preserve">
+     <value>Back</value>
+   </data>
+diff --git a/MyPlants/Services/DueCountService.cs b/MyPlants/Services/DueCountService.cs
+index ef11f46..56d04f3 100644
+--- a/MyPlants/Services/DueCountService.cs
++++ b/MyPlants/Services/DueCountService.cs
+@@ -20,6 +20,8 @@ public sealed class DueCountService : IDueCountRefresher, IDisposable
+     private readonly IUserSessionService _session;
+     private readonly ReminderService _reminders;
+ 
++    private bool _initialized;
++
+     public int Count { get; private set; }
+ 
+     public DueCountService(
+@@ -37,13 +39,19 @@ public sealed class DueCountService : IDueCountRefresher, IDisposable
+     }
+ 
+     // À appeler au démarrage, après l'initialisation de la session et de la synchronisation automatique.
+-    public async Task InitializeAsync()
++    // Sans danger si elle est appelée plusieurs fois : les abonnements ne sont créés qu'une seule fois.
++    public Task InitializeAsync()
+     {
++        if (_initialized)
++            return Task.CompletedTask;
++
++        _initialized = true;
++
+         // Des plantes arrivées d'un autre appareil, ou un autre profil, changent le décompte.
+         _autoSync.OnLocalDataChanged += RequestRefresh;
+         _session.OnSessionChanged += RequestRefresh;
+ 
+-        await RefreshAsync();
++        return RefreshAsync();
+     }
+ 
+     public void RequestRefresh() => _ = RefreshAsync();
+diff --git a/MyPlants/Services/PlantService.cs b/MyPlants/Services/PlantService.cs
+index 3ef3683..3e89dc9 100644
+--- a/MyPlants/Services/PlantService.cs
++++ b/MyPlants/Services/PlantService.cs
+@@ -8,81 +8,33 @@ namespace MyPlants.Services;
+ public sealed class PlantService : IPlantService
+ {
+     private readonly IPlantRepository _repository;
+-    private readonly ISupabasePlantRepository _cloudRepository;
+-    private readonly OnlineOfflineService _onlineOffline;
+     private readonly IPlantBusiness _business;
+     private readonly IUserSessionService _userSessionService;
+     private readonly IDueCountRefresher _dueCount;
+ 
+     public PlantService(
+         IPlantRepository repository,
+-        ISupabasePlantRepository cloudRepository,
+-        OnlineOfflineService onlineOffline,
+         IPlantBusiness business,
+         IUserSessionService userSessionService,
+         IDueCountRefresher dueCount)
+     {
+         _repository = repository;
+-        _cloudRepository = cloudRepository;
+-        _onlineOffline = onlineOffline;
+         _business = business;
+         _userSessionService = userSessionService;
+         _dueCount = dueCount;
+     }
+ 
+-    /// <summary>Essaie d'utiliser le cloud d'abord, puis bascule sur IndexedDB en cas d'erreur réseau.</summary>
+-    private async Task<IReadOnlyList<Plant>> GetPlantsWithFallbackAsync()
++    /// <summary>
++    /// Plantes de l'appareil (IndexedDB) pour le profil courant. Le cloud n'est jamais lu ici : seule la
++    /// synchronisation (PlantSyncService) l'interroge. Ainsi les modifications locales en attente restent
++    /// visibles et l'affichage ne dépend pas du réseau.
++    /// </summary>
++    public async Task<IReadOnlyList<Plant>> GetPlantsAsync()
+     {
+-        // Si déjà détecté hors ligne, utiliser directement IndexedDB
+-        if (!_onlineOffline.IsOnline)
+-        {
+-            LoggingService.LogInfo("Mode offline : chargement des plantes depuis IndexedDB");
+-            return await _repository.GetAllAsync();
+-        }
+-
+-        // Si l'utilisateur n'est pas connecté à Supabase, utiliser IndexedDB (compte local)
+-        if (!_userSessionService.IsLoggedIn)
+-        {
+-            LoggingService.LogInfo("Compte local : chargement des plantes depuis IndexedDB");
+-            return await _repository.GetAllAsync();
+-        }
++        var plants = await _repository.GetAllAsync();
+ 
+-        try
+-        {
+-            LoggingService.LogInfo("Tentative de chargement des plantes depuis Supabase...");
+-            return await _cloudRepository.GetAllAsync();
+-        }
+-        catch (Exception ex) when (IsNetworkError(ex))
+-        {
+-            // Fallback sur IndexedDB si erreur réseau
+-            LoggingService.LogWarning($"Erreur réseau Supabase, basculement sur IndexedDB: {ex.Message}");
+-            return await _repository.GetAllAsync();
+-        }
+-        catch (Exception ex)
+-        {
+-            // Erreur non-réseau : re-lever l'exception
+-            LoggingService.LogError($"Erreur non-réseau lors du chargement des plantes", ex);
+-            throw;
+-        }
+-    }
+-
+-    private static bool IsNetworkError(Exception ex)
+-    {
+-        // Détecte les erreurs réseau ET les erreurs d'initialisation Supabase
+-        var message = ex.Message;
+-
+-        return ex is HttpRequestException
+-            || message.Contains("network", StringComparison.OrdinalIgnoreCase)
+-            || message.Contains("offline", StringComparison.OrdinalIgnoreCase)
+-            || message.Contains("503", StringComparison.OrdinalIgnoreCase)
+-            || message.Contains("supabase", StringComparison.OrdinalIgnoreCase)
+-            || message.Contains("n'est pas initialisé", StringComparison.OrdinalIgnoreCase)
+-            || ex.GetType().Name.Contains("JSException"); // Erreurs JavaScript comme "Le client Supabase n'est pas initialisé"
+-    }
+-
+-    public Task<IReadOnlyList<Plant>> GetPlantsAsync()
+-    {
+-        return GetPlantsWithFallbackAsync();
++        // Filet de sécurité : une plante supprimée n'est jamais affichée, quelle que soit la source.
++        return plants.Where(plant => plant.DeletedAt is null).ToList();
+     }
+ 
+     public Task<Plant?> GetPlantAsync(Guid id)
+@@ -125,6 +77,17 @@ public sealed class PlantService : IPlantService
+         _dueCount.RequestRefresh();
+     }
+ 
++    /// <summary>
++    /// Supprime la plante (suppression logique : elle reste en base, marquée supprimée et « à envoyer »,
++    /// pour que la suppression parte au cloud puis aux autres appareils à la prochaine synchronisation).
++    /// </summary>
++    public async Task DeletePlantAsync(Guid id)
++    {
++        await _repository.DeleteAsync(id);
++
++        _dueCount.RequestRefresh();
++    }
++
+     public async Task<bool> WaterPlantAsync(Guid id)
+     {
+         var plant = await _repository.GetByIdAsync(id);
+diff --git a/MyPlants/Services/PlantSyncService.cs b/MyPlants/Services/PlantSyncService.cs
+index e690776..78c5afa 100644
+--- a/MyPlants/Services/PlantSyncService.cs
++++ b/MyPlants/Services/PlantSyncService.cs
+@@ -77,7 +77,7 @@ public sealed class PlantSyncService : IPlantSyncService
+ 
+                 return new SyncResult(plantsPulled || wateringsPulled);
+             }
+-            catch (Exception ex) when (IsNetworkError(ex))
++            catch (Exception ex) when (CloudErrorClassifier.IsNetworkError(ex))
+             {
+                 // Erreur réseau pendant la sync : laisser l'utilisateur continuer avec les données locales
+                 Console.WriteLine($"⚠️ Erreur réseau lors de la synchronisation: {ex.Message}");
+@@ -92,14 +92,6 @@ public sealed class PlantSyncService : IPlantSyncService
+         }
+     }
+ 
+-    private static bool IsNetworkError(Exception ex)
+-    {
+-        return ex is HttpRequestException
+-            || ex.Message.Contains("network", StringComparison.OrdinalIgnoreCase)
+-            || ex.Message.Contains("offline", StringComparison.OrdinalIgnoreCase)
+-            || ex.Message.Contains("503", StringComparison.OrdinalIgnoreCase);
+-    }
+-
+     // Renvoie les identifiants des plantes présentes dans le cloud, et si des plantes ont été enregistrées localement.
+     private async Task<(IReadOnlySet<Guid> CloudPlantIds, bool Pulled)> SyncPlantsAsync(IReadOnlyList<Plant> localPlants)
+     {
+diff --git a/MyPlants/wwwroot/js/cloudErrors.js b/MyPlants/wwwroot/js/cloudErrors.js
+new file mode 100644
+index 0000000..4666e54
+--- /dev/null
++++ b/MyPlants/wwwroot/js/cloudErrors.js
+@@ -0,0 +1,87 @@
++// Erreurs du cloud (Supabase) classées par type, pour que l'application distingue une panne réseau
++// d'une vraie erreur (session expirée, droits refusés, bug) sans deviner d'après le texte du message.
++//
++// Contrat avec le C# (Businesses/CloudErrorClassifier.cs) : toute erreur levée vers .NET commence par
++// une étiquette « [cloud:<code>] », où <code> vaut network, auth, rls ou unknown.
++
++export const NETWORK = "network";
++export const AUTH = "auth";
++export const RLS = "rls";
++export const UNKNOWN = "unknown";
++
++const TAG = /^\[cloud:(network|auth|rls|unknown)\]/;
++
++// Statuts HTTP d'un serveur injoignable. 0 : requête partie sans réponse ; 503 : réponse « hors ligne »
++// fabriquée par le service worker quand le réseau est coupé.
++const UNREACHABLE_STATUSES = new Set([0, 502, 503, 504]);
++
++// Messages des navigateurs quand fetch() échoue (Chrome, Firefox, Safari).
++const NETWORK_MESSAGE = /failed to fetch|networkerror|network request failed|load failed|fetch failed/i;
++
++// PGRST301 à PGRST303 : jeton de session absent, expiré ou invalide.
++const AUTH_CODES = new Set(["PGRST301", "PGRST302", "PGRST303"]);
++const AUTH_MESSAGE = /\bjwt\b|auth session missing/i;
++
++// 42501 : insufficient_privilege (PostgreSQL), renvoyé quand une politique RLS refuse l'accès.
++const RLS_MESSAGE = /row-level security|permission denied/i;
++
++function messageOf(error) {
++    return String(error?.message ?? error ?? "");
++}
++
++// `status` : statut HTTP de la réponse, quand on le connaît.
++export function classifyCloudError(error, status) {
++    const message = messageOf(error);
++    const code = String(error?.code ?? "");
++
++    // Le réseau d'abord : une session qui n'a pas pu être renouvelée faute de réseau n'est pas une erreur d'accès.
++    if (UNREACHABLE_STATUSES.has(status) || NETWORK_MESSAGE.test(message)) {
++        return NETWORK;
++    }
++
++    if (status === 401
++        || AUTH_CODES.has(code)
++        || AUTH_MESSAGE.test(message)
++        || error?.name === "AuthSessionMissingError") {
++        return AUTH;
++    }
++
++    if (status === 403 || code === "42501" || RLS_MESSAGE.test(message)) {
++        return RLS;
++    }
++
++    return UNKNOWN;
++}
++
++// Erreur portant son type en tête de message ; une erreur déjà étiquetée est renvoyée telle quelle.
++export function toCloudError(error, status) {
++    const message = messageOf(error);
++
++    if (TAG.test(message)) {
++        return error instanceof Error ? error : new Error(message);
++    }
++
++    return new Error(`[cloud:${classifyCloudError(error, status)}] ${message}`);
++}
++
++export function cloudError(code, message) {
++    return new Error(`[cloud:${code}] ${message}`);
++}
++
++// Exécute une requête Supabase : renvoie son résultat, ou lève une erreur étiquetée si elle a échoué
++// (qu'elle ait levé une exception ou renvoyé { error }).
++export async function run(operation) {
++    let result;
++
++    try {
++        result = await operation();
++    } catch (thrown) {
++        throw toCloudError(thrown);
++    }
++
++    if (result?.error) {
++        throw toCloudError(result.error, result.status);
++    }
++
++    return result;
++}
+diff --git a/MyPlants/wwwroot/js/supabasePlants.js b/MyPlants/wwwroot/js/supabasePlants.js
+index 9374c20..a3506e1 100644
+--- a/MyPlants/wwwroot/js/supabasePlants.js
++++ b/MyPlants/wwwroot/js/supabasePlants.js
+@@ -1,5 +1,6 @@
+ ﻿import { getSupabase } from "./supabaseClient.js";
+ import { toIsoOrNull } from "./dates.js";
++import { AUTH, cloudError, run } from "./cloudErrors.js";
+ 
+ // Nombre de lignes lues par requête (limite de PostgREST).
+ const PAGE_SIZE = 1000;
+@@ -23,7 +24,7 @@ async function requireUserId(supabase) {
+     const { data, error } = await supabase.auth.getSession();
+ 
+     if (error || !data.session) {
+-        throw new Error("Une connexion est nécessaire.");
++        throw cloudError(AUTH, "Une connexion est nécessaire.");
+     }
+ 
+     return data.session.user.id;
+@@ -46,14 +47,10 @@ export async function getAll(since) {
+             query = query.gt("updated_at", since);
+         }
+ 
+-        const { data, error } = await query
++        const { data } = await run(() => query
+             .order("updated_at", { ascending: true })
+             .order("id", { ascending: true })
+-            .range(from, from + PAGE_SIZE - 1);
+-
+-        if (error) {
+-            throw new Error(error.message);
+-        }
++            .range(from, from + PAGE_SIZE - 1));
+ 
+         rows.push(...(data ?? []));
+ 
+@@ -82,11 +79,7 @@ export async function upsert(plant) {
+         deleted_at: plant.deletedAt ?? null
+     };
+ 
+-    const { error } = await supabase
++    await run(() => supabase
+         .from("plants")
+-        .upsert(row, { onConflict: "id" });
+-
+-    if (error) {
+-        throw new Error(error.message);
+-    }
++        .upsert(row, { onConflict: "id" }));
+ }
+\ No newline at end of file
+diff --git a/MyPlants/wwwroot/js/supabaseWaterings.js b/MyPlants/wwwroot/js/supabaseWaterings.js
+index 0f598fe..8bba345 100644
+--- a/MyPlants/wwwroot/js/supabaseWaterings.js
++++ b/MyPlants/wwwroot/js/supabaseWaterings.js
+@@ -1,5 +1,6 @@
+ ﻿import { getSupabase } from "./supabaseClient.js";
+ import { toIsoOrNull } from "./dates.js";
++import { AUTH, cloudError, run } from "./cloudErrors.js";
+ 
+ // PostgREST renvoie au plus 1000 lignes par requête : on lit par pages.
+ const PAGE_SIZE = 1000;
+@@ -11,7 +12,7 @@ async function requireUserId(supabase) {
+     const { data, error } = await supabase.auth.getSession();
+ 
+     if (error || !data.session) {
+-        throw new Error("Une connexion est nécessaire.");
++        throw cloudError(AUTH, "Une connexion est nécessaire.");
+     }
+ 
+     return data.session.user.id;
+@@ -45,13 +46,9 @@ export async function getAll(since) {
+             query = query.gt("updated_at", since);
+         }
+ 
+-        const { data, error } = await query
++        const { data } = await run(() => query
+             .order("id")
+-            .range(from, from + PAGE_SIZE - 1);
+-
+-        if (error) {
+-            throw new Error(error.message);
+-        }
++            .range(from, from + PAGE_SIZE - 1));
+ 
+         rows.push(...(data ?? []));
+ 
+@@ -74,13 +71,9 @@ export async function upsert(watering) {
+     const supabase = getSupabase();
+     const userId = await requireUserId(supabase);
+ 
+-    const { error } = await supabase
++    await run(() => supabase
+         .from("waterings")
+-        .upsert(toRow(watering, userId), { onConflict: "id" });
+-
+-    if (error) {
+-        throw new Error(error.message);
+-    }
++        .upsert(toRow(watering, userId), { onConflict: "id" }));
+ }
+ 
+ // Envoi groupé : une requête pour plusieurs arrosages au lieu d'une par arrosage.
+@@ -93,12 +86,8 @@ export async function upsertMany(waterings) {
+             .slice(start, start + UPSERT_CHUNK_SIZE)
+             .map(watering => toRow(watering, userId));
+ 
+-        const { error } = await supabase
++        await run(() => supabase
+             .from("waterings")
+-            .upsert(rows, { onConflict: "id" });
+-
+-        if (error) {
+-            throw new Error(error.message);
+-        }
++            .upsert(rows, { onConflict: "id" }));
+     }
+ }
+\ No newline at end of file
+diff --git a/MyPlants/wwwroot/service-worker.published.js b/MyPlants/wwwroot/service-worker.published.js
+index 267b393..5ff4097 100644
+--- a/MyPlants/wwwroot/service-worker.published.js
++++ b/MyPlants/wwwroot/service-worker.published.js
+@@ -16,9 +16,9 @@ const cacheName = `${cacheNamePrefix}${self.assetsManifest.version}`;
+ const offlineAssetsInclude = [ /\.dll$/, /\.pdb$/, /\.wasm/, /\.html/, /\.js$/, /\.json$/, /\.css$/, /\.woff$/, /\.png$/, /\.jpe?g$/, /\.gif$/, /\.ico$/, /\.blat$/, /\.dat$/, /\.webmanifest$/ ];
+ const offlineAssetsExclude = [ /^service-worker\.js$/ ];
+ 
+-// Replace with your base path if you are hosting on a subfolder. Ensure there is a trailing '/'.
+-const base = "/";
+-const baseUrl = new URL(base, self.origin);
++// Le service worker est servi depuis le dossier de l'application ("/" en local, "/MyPlants/" sur GitHub Pages) :
++// son périmètre donne donc le chemin de base, sans rien avoir à configurer au déploiement.
++const baseUrl = new URL(self.registration.scope);
+ const manifestUrlList = self.assetsManifest.assets.map(asset => new URL(asset.url, baseUrl).href);
+ 
+ async function onInstall(event) {
+diff --git a/README.md b/README.md
+index 74cf56b..9d96f38 100644
+--- a/README.md
++++ b/README.md
+@@ -139,7 +139,7 @@ Les étapes principales du workflow :
+ 
+ - .NET 10 SDK
+ - un navigateur moderne
+-- une instance Supabase configurée si les fonctions de synchronisation cloud sont utilisées
++- une instance Supabase configurée si les fonctions de synchronisation cloud sont utilisées (voir [`supabase/README.md`](supabase/README.md) : schéma, règles RLS, recréation du backend)
+ 
+ ### Lancer le projet localement
+ 
+diff --git a/supabase/README.md b/supabase/README.md
+new file mode 100644
+index 0000000..f03638f
+--- /dev/null
++++ b/supabase/README.md
+@@ -0,0 +1,53 @@
++# Backend Supabase
++
++L'application s'appuie sur un projet Supabase (comptes, plantes, arrosages). **Le schéma réel n'est pas encore
++versionné dans ce dépôt** : aucun fichier `.sql` n'y figure, ni dans son historique. Ce dossier prépare son arrivée.
++
++| Dossier | Contenu |
++| --- | --- |
++| `migrations/` | Le schéma réel, appliqué par la CLI Supabase. **Vide pour l'instant** : à remplir (voir ci-dessous). |
++| `drafts/baseline_reconstituee.sql` | Brouillon déduit du code client. **Non vérifié, à ne pas appliquer en production.** Sert de point de comparaison. |
++| `tests/rls_isolation.sql` | Test d'isolation des données (RLS), à lancer sur une base de test. Non encore exécuté. |
++
++## 1. Versionner le schéma réel (à faire une fois)
++
++Le commentaire de `wwwroot/js/supabaseAuth.js` cite un script `lot10-comptes.sql` : les scripts `lot*.sql` qui ont
++construit la base existent donc ailleurs qu'ici. Deux façons de les récupérer, au choix :
++
++**A. À partir des scripts `lot*.sql`** : les copier dans `migrations/` dans l'ordre des lots, en les renommant
++`AAAAMMJJhhmmss_nom.sql` (par exemple `20261126090000_lot01_tables.sql`). Vérifier qu'ils rejouent bien l'état
++actuel de la base (un lot corrigé à la main dans la console doit l'être aussi dans le fichier).
++
++**B. À partir de la base en ligne**, avec la [CLI Supabase](https://supabase.com/docs/guides/local-development/cli/getting-started) :
++
++```bash
++supabase init          # une seule fois, à la racine du dépôt : crée supabase/config.toml (à committer)
++supabase login
++supabase link --project-ref <référence-du-projet>
++supabase db dump --schema public -f supabase/migrations/AAAAMMJJhhmmss_baseline.sql
++```
++
++Ce dump du schéma `public` peut ne pas contenir ce qui touche au schéma `auth` (par exemple un trigger qui crée le profil
++à l'inscription) : à vérifier dans la console (Database → Triggers) et à ajouter dans une migration suivante.
++
++Ensuite : relire le fichier obtenu en le comparant à `drafts/baseline_reconstituee.sql`, corriger ce brouillon ou
++l'oublier, et supprimer le brouillon une fois la référence en place.
++
++## 2. Recréer le backend dans un nouveau projet
++
++1. Créer un projet sur supabase.com, puis `supabase link --project-ref <référence>`.
++2. `supabase db push` applique les fichiers de `migrations/`.
++3. Réglages qui ne sont pas du SQL (console, Authentication → URL Configuration) : l'adresse du site et `http://localhost:5000/`
++   (ou le port utilisé en local) dans *Redirect URLs*, car les liens de confirmation et de réinitialisation du mot de
++   passe y renvoient (`document.baseURI`).
++4. Un compte est créé non approuvé. Pour l'approuver (SQL Editor) :
++   `update public.profiles set is_approved = true where id = '<identifiant-de-l-utilisateur>';`
++5. Renseigner l'adresse du projet et la clé `publishable` dans `MyPlants/wwwroot/appsettings.json`.
++   La clé `publishable` est publique par conception ; **ne jamais committer la clé `service_role` ni une clé `secret`.**
++6. Secrets du dépôt GitHub pour le workflow `keep-alive.yml` : `SUPABASE_URL` et `SUPABASE_PUBLISHABLE_KEY`.
++7. Lancer `tests/rls_isolation.sql` (SQL Editor, ou `psql` en local) : il doit se terminer par `OK : isolation des données vérifiée`.
++
++## 3. Ce que ce dossier ne couvre pas
++
++Les réglages faits dans la console sans SQL (fournisseurs de connexion, modèles d'e-mail, durée des jetons) ne sont pas
++versionnés : les noter ici au fur et à mesure.
+diff --git a/supabase/drafts/baseline_reconstituee.sql b/supabase/drafts/baseline_reconstituee.sql
+new file mode 100644
+index 0000000..a51776c
+--- /dev/null
++++ b/supabase/drafts/baseline_reconstituee.sql
+@@ -0,0 +1,152 @@
++-- ============================================================================================
++-- BROUILLON reconstitué à partir du code client. NON VÉRIFIÉ.
++--
++-- À NE PAS APPLIQUER TEL QUEL À LA BASE DE PRODUCTION.
++--
++-- Ce fichier décrit ce que l'application ATTEND de Supabase (colonnes lues et écrites, appels de
++-- fonction, comptes validés à la main). Il ne dit pas ce que la base contient réellement.
++-- Il sert à relire le schéma réel en connaissance de cause : le vrai fichier de référence est
++-- celui qui sera extrait de la console ou des scripts « lot*.sql » (voir supabase/README.md).
++-- Il est volontairement hors de supabase/migrations/ pour que la CLI Supabase ne l'applique jamais.
++--
++-- Origine de chaque élément :
++--   plants        wwwroot/js/supabasePlants.js (COLUMNS, upsert) et Dtos/SupabasePlantDto.cs
++--   waterings     wwwroot/js/supabaseWaterings.js (select, toRow)
++--   profiles      wwwroot/js/supabaseAuth.js (colonne is_approved lue après la connexion)
++--   keep_alive    .github/workflows/keep-alive.yml (POST /rest/v1/rpc/keep_alive, attend HTTP 200)
++--   triggers      « updated_at : heure du serveur, posée par le trigger » (SupabasePlantDto.cs)
++--
++-- Points à confirmer sur la vraie base (marqués « À CONFIRMER » plus bas) :
++--   - types de date_planted et last_watered (date ou timestamptz) ;
++--   - les politiques RLS exigent-elles que le compte soit approuvé ? (supabaseAuth.js l'affirme :
++--     « La base de données l'impose déjà (voir lot10-comptes.sql) ») ;
++--   - la création du profil à l'inscription (trigger sur auth.users) ;
++--   - les suppressions définitives (delete) : l'application n'en fait aucune, seulement des deleted_at.
++-- ============================================================================================
++
++-- ---------------------------------------------------------------------------------- Tables
++
++create table if not exists public.profiles (
++    id          uuid primary key references auth.users (id) on delete cascade,
++    is_approved boolean not null default false
++);
++
++create table if not exists public.plants (
++    id                uuid primary key,
++    user_id           uuid not null references auth.users (id) on delete cascade,
++    name              text,
++    species           text,
++    date_planted      timestamptz,   -- À CONFIRMER : date ou timestamptz
++    last_watered      timestamptz,   -- À CONFIRMER : date ou timestamptz
++    is_archived       boolean not null default false,
++    watering_interval integer,
++    client_updated_at timestamptz,   -- instant de la dernière modification faite par l'utilisateur
++    updated_at        timestamptz not null default now(),   -- heure du serveur, posée par le trigger
++    deleted_at        timestamptz
++);
++
++create table if not exists public.waterings (
++    id         uuid primary key,
++    user_id    uuid not null references auth.users (id) on delete cascade,
++    plant_id   uuid not null references public.plants (id) on delete cascade,
++    date       timestamptz not null,
++    note       text,
++    updated_at timestamptz not null default now(),   -- heure du serveur, posée par le trigger
++    deleted_at timestamptz
++);
++
++-- La synchronisation lit par pages triées sur (updated_at, id) pour un utilisateur donné.
++create index if not exists plants_user_updated_idx    on public.plants    (user_id, updated_at, id);
++create index if not exists waterings_user_updated_idx on public.waterings (user_id, updated_at, id);
++create index if not exists waterings_plant_idx        on public.waterings (plant_id);
++
++-- ------------------------------------------------------------------ Horodatage côté serveur
++
++create or replace function public.set_updated_at()
++returns trigger
++language plpgsql
++as $$
++begin
++    new.updated_at := now();
++    return new;
++end;
++$$;
++
++drop trigger if exists plants_set_updated_at on public.plants;
++create trigger plants_set_updated_at
++    before insert or update on public.plants
++    for each row execute function public.set_updated_at();
++
++drop trigger if exists waterings_set_updated_at on public.waterings;
++create trigger waterings_set_updated_at
++    before insert or update on public.waterings
++    for each row execute function public.set_updated_at();
++
++-- ------------------------------------------------------------------------ Comptes à valider
++
++-- À CONFIRMER : création automatique du profil (non approuvé) à l'inscription.
++create or replace function public.handle_new_user()
++returns trigger
++language plpgsql
++security definer
++set search_path = public
++as $$
++begin
++    insert into public.profiles (id) values (new.id) on conflict (id) do nothing;
++    return new;
++end;
++$$;
++
++drop trigger if exists on_auth_user_created on auth.users;
++create trigger on_auth_user_created
++    after insert on auth.users
++    for each row execute function public.handle_new_user();
++
++create or replace function public.is_approved()
++returns boolean
++language sql
++stable
++security definer
++set search_path = public
++as $$
++    select coalesce((select p.is_approved from public.profiles p where p.id = auth.uid()), false);
++$$;
++
++-- ----------------------------------------------------------------------------- Sécurité RLS
++
++alter table public.profiles  enable row level security;
++alter table public.plants    enable row level security;
++alter table public.waterings enable row level security;
++
++-- Un utilisateur lit son propre profil ; personne ne s'approuve lui-même (aucune politique d'écriture).
++drop policy if exists "profiles: lecture du sien" on public.profiles;
++create policy "profiles: lecture du sien" on public.profiles
++    for select to authenticated
++    using (id = (select auth.uid()));
++
++-- À CONFIRMER : la condition is_approved() fait-elle partie des politiques réelles ?
++drop policy if exists "plants: ses propres plantes" on public.plants;
++create policy "plants: ses propres plantes" on public.plants
++    for all to authenticated
++    using      (user_id = (select auth.uid()) and public.is_approved())
++    with check (user_id = (select auth.uid()) and public.is_approved());
++
++drop policy if exists "waterings: ses propres arrosages" on public.waterings;
++create policy "waterings: ses propres arrosages" on public.waterings
++    for all to authenticated
++    using      (user_id = (select auth.uid()) and public.is_approved())
++    with check (user_id = (select auth.uid()) and public.is_approved());
++
++-- --------------------------------------------------------------------------------- keep_alive
++
++-- Appelée tous les 2 jours par .github/workflows/keep-alive.yml avec la clé publique :
++-- elle ne lit ni ne modifie aucune donnée. Elle renvoie un entier pour que PostgREST réponde HTTP 200.
++create or replace function public.keep_alive()
++returns integer
++language sql
++stable
++as $$
++    select 1;
++$$;
++
++grant execute on function public.keep_alive() to anon, authenticated;
+diff --git a/supabase/migrations/.gitkeep b/supabase/migrations/.gitkeep
+new file mode 100644
+index 0000000..e69de29
+diff --git a/supabase/tests/rls_isolation.sql b/supabase/tests/rls_isolation.sql
+new file mode 100644
+index 0000000..2c80715
+--- /dev/null
++++ b/supabase/tests/rls_isolation.sql
+@@ -0,0 +1,153 @@
++-- ============================================================================================
++-- Test d'isolation des données (RLS) : un utilisateur ne voit ni ne modifie les données d'un autre,
++-- et un compte non approuvé ne peut rien écrire.
++--
++-- NON EXÉCUTÉ À LA RÉDACTION (aucun serveur PostgreSQL disponible) : à lancer une première fois sur une
++-- base de TEST, avant de s'y fier.
++--
++-- Comment : copier ce fichier dans le SQL Editor de Supabase (il s'exécute avec le rôle postgres),
++-- ou, en local : `supabase start`, puis psql sur l'adresse « DB URL » affichée par `supabase status`
++-- (psql "<DB URL>" -f supabase/tests/rls_isolation.sql).
++-- Tout est annulé à la fin (ROLLBACK) : rien n'est conservé. Le test s'arrête avec un message
++-- « FAILLE : ... » à la première vérification qui échoue, et affiche « OK » à la fin sinon.
++--
++-- Il suppose les tables, triggers et politiques décrits dans supabase/drafts/baseline_reconstituee.sql
++-- (en particulier : une politique RLS qui exige un compte approuvé, un trigger qui crée le profil).
++-- Si la vraie base diffère, c'est ce test qu'il faut adapter en le relisant avec soin, pas
++-- la sécurité qu'il faut affaiblir.
++-- ============================================================================================
++
++begin;
++
++-- Trois comptes de test : A et B approuvés, C en attente de validation.
++insert into auth.users (id, aud, role, email) values
++    ('aaaaaaaa-0000-0000-0000-00000000000a', 'authenticated', 'authenticated', 'a@test.invalid'),
++    ('bbbbbbbb-0000-0000-0000-00000000000b', 'authenticated', 'authenticated', 'b@test.invalid'),
++    ('cccccccc-0000-0000-0000-00000000000c', 'authenticated', 'authenticated', 'c@test.invalid');
++
++-- Si le trigger d'inscription n'a pas créé les profils, on les crée.
++insert into public.profiles (id) values
++    ('aaaaaaaa-0000-0000-0000-00000000000a'),
++    ('bbbbbbbb-0000-0000-0000-00000000000b'),
++    ('cccccccc-0000-0000-0000-00000000000c')
++on conflict (id) do nothing;
++
++update public.profiles set is_approved = true
++where id in ('aaaaaaaa-0000-0000-0000-00000000000a', 'bbbbbbbb-0000-0000-0000-00000000000b');
++
++update public.profiles set is_approved = false
++where id = 'cccccccc-0000-0000-0000-00000000000c';
++
++-- Une plante et un arrosage pour B, créés par l'administrateur.
++insert into public.plants (id, user_id, name) values
++    ('bbbbbbbb-1111-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-00000000000b', 'Plante de B');
++
++insert into public.waterings (id, user_id, plant_id, date) values
++    ('bbbbbbbb-2222-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-00000000000b',
++     'bbbbbbbb-1111-0000-0000-000000000001', now());
++
++-- ------------------------------------------------------------------ A, approuvé, face aux données de B
++
++select set_config('request.jwt.claims',
++    json_build_object('sub', 'aaaaaaaa-0000-0000-0000-00000000000a', 'role', 'authenticated')::text, true);
++set local role authenticated;
++
++do $$
++declare
++    n integer;
++begin
++    select count(*) into n from public.plants;
++    if n <> 0 then raise exception 'FAILLE : A voit % plante(s) qui ne sont pas à lui', n; end if;
++
++    select count(*) into n from public.waterings;
++    if n <> 0 then raise exception 'FAILLE : A voit % arrosage(s) qui ne sont pas à lui', n; end if;
++
++    select count(*) into n from public.profiles where id <> auth.uid();
++    if n <> 0 then raise exception 'FAILLE : A voit le profil d''un autre utilisateur'; end if;
++
++    -- Modifier ou supprimer la plante de B ne doit toucher aucune ligne.
++    update public.plants set name = 'piratée' where id = 'bbbbbbbb-1111-0000-0000-000000000001';
++    get diagnostics n = row_count;
++    if n <> 0 then raise exception 'FAILLE : A a modifié la plante de B'; end if;
++
++    delete from public.plants where id = 'bbbbbbbb-1111-0000-0000-000000000001';
++    get diagnostics n = row_count;
++    if n <> 0 then raise exception 'FAILLE : A a supprimé la plante de B'; end if;
++
++    -- Se faire passer pour B à l'écriture doit être refusé par la politique RLS (code 42501).
++    begin
++        insert into public.plants (id, user_id, name)
++        values ('aaaaaaaa-1111-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-00000000000b', 'intruse');
++        raise exception 'FAILLE : A a pu créer une plante au nom de B';
++    exception when insufficient_privilege then
++        null; -- attendu
++    end;
++
++    -- Un arrosage de A rattaché à la plante de B : refusé aussi.
++    begin
++        insert into public.waterings (id, user_id, plant_id, date)
++        values ('aaaaaaaa-2222-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-00000000000a',
++                'bbbbbbbb-1111-0000-0000-000000000001', now());
++        -- Si la base l'accepte, c'est une faille d'isolation (la plante n'est pas à A).
++        raise exception 'FAILLE : A a pu arroser la plante de B';
++    exception when insufficient_privilege or foreign_key_violation then
++        null; -- attendu
++    end;
++
++    -- Se faire approuver soi-même doit être impossible.
++    update public.profiles set is_approved = true where id = auth.uid();
++    get diagnostics n = row_count;
++    if n <> 0 then raise exception 'FAILLE : A a pu modifier son propre profil'; end if;
++
++    -- A peut en revanche écrire ses propres données.
++    insert into public.plants (id, user_id, name)
++    values ('aaaaaaaa-1111-0000-0000-000000000002', auth.uid(), 'Plante de A');
++    select count(*) into n from public.plants;
++    if n <> 1 then raise exception 'FAILLE : A devrait voir exactement sa plante, il en voit %', n; end if;
++end
++$$;
++
++reset role;
++
++-- ------------------------------------------------------------------ C, non approuvé
++
++select set_config('request.jwt.claims',
++    json_build_object('sub', 'cccccccc-0000-0000-0000-00000000000c', 'role', 'authenticated')::text, true);
++set local role authenticated;
++
++do $$
++begin
++    begin
++        insert into public.plants (id, user_id, name)
++        values ('cccccccc-1111-0000-0000-000000000001', auth.uid(), 'Plante de C');
++        raise exception 'FAILLE : un compte non approuvé a pu écrire';
++    exception when insufficient_privilege then
++        null; -- attendu
++    end;
++end
++$$;
++
++reset role;
++
++-- ------------------------------------------------------------------ Visiteur sans compte (anon)
++
++set local role anon;
++
++do $$
++declare
++    n integer;
++begin
++    begin
++        select count(*) into n from public.plants;
++        if n <> 0 then raise exception 'FAILLE : un visiteur anonyme voit % plante(s)', n; end if;
++    exception when insufficient_privilege then
++        null; -- attendu aussi : pas même le droit de lire la table
++    end;
++end
++$$;
++
++reset role;
++
++do $$ begin raise notice 'OK : isolation des données vérifiée'; end $$;
++
++rollback;

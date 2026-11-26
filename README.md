@@ -139,7 +139,7 @@ Les étapes principales du workflow :
 
 - .NET 10 SDK
 - un navigateur moderne
-- une instance Supabase configurée si les fonctions de synchronisation cloud sont utilisées
+- une instance Supabase configurée si les fonctions de synchronisation cloud sont utilisées (voir [`supabase/README.md`](supabase/README.md) : schéma, règles RLS, recréation du backend)
 
 ### Lancer le projet localement
 

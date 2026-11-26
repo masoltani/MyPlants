@@ -628,6 +628,33 @@ namespace MyPlants.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Delete.
+        /// </summary>
+        public static string PlantDetails_Button_Delete {
+            get {
+                return ResourceManager.GetString("PlantDetails_Button_Delete", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Delete this plant?.
+        /// </summary>
+        public static string PlantDetails_Delete_Title {
+            get {
+                return ResourceManager.GetString("PlantDetails_Delete_Title", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to “{0}” and its watering history will be deleted. This cannot be undone..
+        /// </summary>
+        public static string PlantDetails_Delete_Message {
+            get {
+                return ResourceManager.GetString("PlantDetails_Delete_Message", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Recherche une chaîne localisée semblable à Date planted.
         /// </summary>
         public static string PlantDetails_DatePlanted {

@@ -1,5 +1,6 @@
 ﻿import { getSupabase } from "./supabaseClient.js";
 import { toIsoOrNull } from "./dates.js";
+import { AUTH, cloudError, run } from "./cloudErrors.js";
 
 // PostgREST renvoie au plus 1000 lignes par requête : on lit par pages.
 const PAGE_SIZE = 1000;
@@ -11,7 +12,7 @@ async function requireUserId(supabase) {
     const { data, error } = await supabase.auth.getSession();
 
     if (error || !data.session) {
-        throw new Error("Une connexion est nécessaire.");
+        throw cloudError(AUTH, "Une connexion est nécessaire.");
     }
 
     return data.session.user.id;
@@ -45,13 +46,9 @@ export async function getAll(since) {
             query = query.gt("updated_at", since);
         }
 
-        const { data, error } = await query
+        const { data } = await run(() => query
             .order("id")
-            .range(from, from + PAGE_SIZE - 1);
-
-        if (error) {
-            throw new Error(error.message);
-        }
+            .range(from, from + PAGE_SIZE - 1));
 
         rows.push(...(data ?? []));
 
@@ -74,13 +71,9 @@ export async function upsert(watering) {
     const supabase = getSupabase();
     const userId = await requireUserId(supabase);
 
-    const { error } = await supabase
+    await run(() => supabase
         .from("waterings")
-        .upsert(toRow(watering, userId), { onConflict: "id" });
-
-    if (error) {
-        throw new Error(error.message);
-    }
+        .upsert(toRow(watering, userId), { onConflict: "id" }));
 }
 
 // Envoi groupé : une requête pour plusieurs arrosages au lieu d'une par arrosage.
@@ -93,12 +86,8 @@ export async function upsertMany(waterings) {
             .slice(start, start + UPSERT_CHUNK_SIZE)
             .map(watering => toRow(watering, userId));
 
-        const { error } = await supabase
+        await run(() => supabase
             .from("waterings")
-            .upsert(rows, { onConflict: "id" });
-
-        if (error) {
-            throw new Error(error.message);
-        }
+            .upsert(rows, { onConflict: "id" }));
     }
 }

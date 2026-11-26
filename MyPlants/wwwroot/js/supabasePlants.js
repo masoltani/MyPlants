@@ -1,5 +1,6 @@
 ﻿import { getSupabase } from "./supabaseClient.js";
 import { toIsoOrNull } from "./dates.js";
+import { AUTH, cloudError, run } from "./cloudErrors.js";
 
 // Nombre de lignes lues par requête (limite de PostgREST).
 const PAGE_SIZE = 1000;
@@ -23,7 +24,7 @@ async function requireUserId(supabase) {
     const { data, error } = await supabase.auth.getSession();
 
     if (error || !data.session) {
-        throw new Error("Une connexion est nécessaire.");
+        throw cloudError(AUTH, "Une connexion est nécessaire.");
     }
 
     return data.session.user.id;
@@ -46,14 +47,10 @@ export async function getAll(since) {
             query = query.gt("updated_at", since);
         }
 
-        const { data, error } = await query
+        const { data } = await run(() => query
             .order("updated_at", { ascending: true })
             .order("id", { ascending: true })
-            .range(from, from + PAGE_SIZE - 1);
-
-        if (error) {
-            throw new Error(error.message);
-        }
+            .range(from, from + PAGE_SIZE - 1));
 
         rows.push(...(data ?? []));
 
@@ -82,11 +79,7 @@ export async function upsert(plant) {
         deleted_at: plant.deletedAt ?? null
     };
 
-    const { error } = await supabase
+    await run(() => supabase
         .from("plants")
-        .upsert(row, { onConflict: "id" });
-
-    if (error) {
-        throw new Error(error.message);
-    }
+        .upsert(row, { onConflict: "id" }));
 }
