@@ -1,0 +1,108 @@
+@using System.Globalization
+@using MyPlants.Extensions
+@using MyPlants.Interfaces.IServices
+@using MyPlants.Resources
+@using MyPlants.Services
+
+@implements IDisposable
+
+@inject SyncStatusService Status
+@inject IUserSessionService UserSession
+@inject IPlantSyncService SyncService
+@inject OnlineOfflineService OnlineOffline
+
+@* État de la synchronisation : dernière réussite, modifications en attente, erreur ou hors ligne avec « Réessayer ». *@
+<section class="mb-4" aria-labelledby="syncStatusTitle">
+    <h2 class="h5" id="syncStatusTitle">@SharedResource.Sync_Status_Title</h2>
+
+    @if (!UserSession.IsLoggedIn)
+    {
+        <p class="text-muted">@SharedResource.Sync_Status_Guest</p>
+    }
+    else
+    {
+        <p class="mb-1">
+            @if (Status.LastSuccessUtc is { } last)
+            {
+                var local = last.ToLocalTime();
+                @(string.Format(SharedResource.Sync_Status_LastSuccess, local.ToDisplayDate(), local.ToString("t", CultureInfo.CurrentCulture)))
+            }
+            else
+            {
+                @SharedResource.Sync_Status_Never
+            }
+        </p>
+
+        <p class="mb-2">
+            @if (Status.PendingChanges > 0)
+            {
+                @(string.Format(SharedResource.Sync_Status_Pending, Status.PendingChanges))
+            }
+            else
+            {
+                @SharedResource.Sync_Status_UpToDate
+            }
+        </p>
+
+        @if (!OnlineOffline.IsOnline)
+        {
+            <div class="alert alert-warning py-2" role="status">@SyncMessages.For(Models.SyncFailureKind.Offline)</div>
+        }
+        else if (Status.LastFailure is { } failure)
+        {
+            <div class="alert alert-danger py-2" role="alert">@SyncMessages.For(failure)</div>
+        }
+
+        <button type="button"
+                class="btn btn-outline-primary"
+                @onclick="RetryAsync"
+                disabled="@(retrying || !OnlineOffline.IsOnline)">
+            @(Status.LastFailure is null ? SharedResource.Sync_Button : SharedResource.Sync_Status_Retry)
+        </button>
+    }
+</section>
+
+@code {
+    private bool retrying;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Status.Changed += OnChanged;
+        OnlineOffline.OnStatusChanged += OnNetworkChanged;
+        UserSession.OnSessionChanged += OnChanged;
+
+        await Status.RefreshAsync();
+    }
+
+    private async Task RetryAsync()
+    {
+        if (retrying)
+            return;
+
+        retrying = true;
+
+        try
+        {
+            // Le résultat (succès ou échec) arrive par Status.Changed.
+            await SyncService.SyncAsync();
+        }
+        catch (Exception)
+        {
+        }
+        finally
+        {
+            retrying = false;
+        }
+    }
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private void OnNetworkChanged(bool isOnline) => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Status.Changed -= OnChanged;
+        OnlineOffline.OnStatusChanged -= OnNetworkChanged;
+        UserSession.OnSessionChanged -= OnChanged;
+    }
+}

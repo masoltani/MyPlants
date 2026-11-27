@@ -402,6 +402,27 @@
   <data name="Sync_Error_Server" xml:space="preserve">
     <value>Le serveur n'a pas pu traiter la synchronisation. Tes modifications restent sur cet appareil ; réessaie plus tard.</value>
   </data>
+  <data name="Sync_Status_Title" xml:space="preserve">
+    <value>État de la synchronisation</value>
+  </data>
+  <data name="Sync_Status_Guest" xml:space="preserve">
+    <value>Tu n'es pas connecté : tes plantes restent uniquement sur cet appareil.</value>
+  </data>
+  <data name="Sync_Status_LastSuccess" xml:space="preserve">
+    <value>Dernière synchronisation réussie : {0} à {1}.</value>
+  </data>
+  <data name="Sync_Status_Never" xml:space="preserve">
+    <value>Aucune synchronisation n'a encore abouti sur cet appareil.</value>
+  </data>
+  <data name="Sync_Status_Pending" xml:space="preserve">
+    <value>Modifications en attente d'envoi : {0}.</value>
+  </data>
+  <data name="Sync_Status_UpToDate" xml:space="preserve">
+    <value>Rien en attente d'envoi.</value>
+  </data>
+  <data name="Sync_Status_Retry" xml:space="preserve">
+    <value>Réessayer</value>
+  </data>
   <data name="Auth_Login" xml:space="preserve">
     <value>Se connecter</value>
   </data>

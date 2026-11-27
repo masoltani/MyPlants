@@ -13,6 +13,8 @@ public sealed class PlantSyncService : IPlantSyncService
 {
     // Recul appliqué au point de reprise : une transaction du serveur peut être validée après une
     // plus récente. Relire un peu de données déjà vues est sans danger (la comparaison les ignore).
+    private const string CrossTabLockName = "myplants-sync";
+
     private static readonly TimeSpan CursorOverlap = TimeSpan.FromMinutes(5);
 
     private readonly IPlantRepository _localPlants;
@@ -22,6 +24,8 @@ public sealed class PlantSyncService : IPlantSyncService
     private readonly IUserSessionService _userSessionService;
     private readonly OnlineOfflineService _onlineOffline;
     private readonly SyncCursorStore _cursors;
+    private readonly SyncStatusService _status;
+    private readonly ICrossTabLock _crossTabLock;
 
     // Une seule synchronisation à la fois : le bouton manuel et la synchronisation automatique
     // peuvent se déclencher en même temps, la seconde attend alors la fin de la première.
@@ -34,7 +38,9 @@ public sealed class PlantSyncService : IPlantSyncService
         ISupabaseWateringRepository cloudWaterings,
         IUserSessionService userSessionService,
         OnlineOfflineService onlineOffline,
-        SyncCursorStore cursors)
+        SyncCursorStore cursors,
+        SyncStatusService status,
+        ICrossTabLock crossTabLock)
     {
         _localPlants = localPlants;
         _cloudPlants = cloudPlants;
@@ -43,9 +49,29 @@ public sealed class PlantSyncService : IPlantSyncService
         _userSessionService = userSessionService;
         _onlineOffline = onlineOffline;
         _cursors = cursors;
+        _status = status;
+        _crossTabLock = crossTabLock;
     }
 
     public async Task<SyncResult> SyncAsync()
+    {
+        try
+        {
+            var result = await SyncCoreAsync();
+
+            await _status.RecordSuccessAsync();
+
+            return result;
+        }
+        catch (Exception ex)
+        {
+            // Mémorisé pour l'écran d'état (synchronisations manuelles et automatiques confondues).
+            _status.RecordFailure(SyncFailureClassifier.Classify(ex));
+            throw;
+        }
+    }
+
+    private async Task<SyncResult> SyncCoreAsync()
     {
         await _gate.WaitAsync();
 
@@ -65,6 +91,10 @@ public sealed class PlantSyncService : IPlantSyncService
                 throw new SyncException(SyncFailureKind.NotSignedIn,
                     "Aucun compte connecté : synchronisation impossible.");
             }
+
+            // Un seul onglet à la fois (B1) : les autres attendent ici. Tout ce qui suit (lecture locale, envois,
+            // écriture du point de reprise) se fait sous ce verrou, relâché à la sortie, même en cas d'erreur.
+            await using var crossTabLease = await _crossTabLock.AcquireAsync(CrossTabLockName);
 
             var localPlants = await GetLocalPlantsAsync();
 

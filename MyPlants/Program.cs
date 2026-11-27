@@ -38,6 +38,8 @@ builder.Services
     .AddScoped<DateDisplayService>()
     .AddScoped<AutoSyncService>()
     .AddScoped<SyncCursorStore>()
+    .AddScoped<SyncStatusService>()
+    .AddScoped<ICrossTabLock, BrowserLockService>()
     .AddScoped<DueCountService>()
     .AddScoped<IDueCountRefresher>(sp => sp.GetRequiredService<DueCountService>())
     .AddScoped<BackupService>()

@@ -1,0 +1,903 @@
+diff --git a/MyPlants.Tests/Services/SyncStatusServiceTests.cs b/MyPlants.Tests/Services/SyncStatusServiceTests.cs
+new file mode 100644
+index 0000000..535894e
+--- /dev/null
++++ b/MyPlants.Tests/Services/SyncStatusServiceTests.cs
+@@ -0,0 +1,107 @@
++using MyPlants.Interfaces.IRepositories;
++using MyPlants.Models;
++using MyPlants.Services;
++using MyPlants.Tests.Fakes;
++
++namespace MyPlants.Tests.Services;
++
++public class SyncStatusServiceTests
++{
++    private sealed class FakeLocalWaterings : ILocalWateringRepository
++    {
++        public List<Watering> Items { get; } = [];
++
++        public bool Throw { get; set; }
++
++        public Task<IReadOnlyList<Watering>> GetAllAsync() =>
++            Throw ? throw new InvalidOperationException("IndexedDB indisponible") : Task.FromResult<IReadOnlyList<Watering>>(Items);
++
++        public Task MarkAsSyncedAsync(IEnumerable<Guid> ids) => Task.CompletedTask;
++
++        public Task UpsertManyFromCloudAsync(IEnumerable<Watering> waterings) => Task.CompletedTask;
++    }
++
++    private static (SyncStatusService Status, FakePlantRepository Plants, FakeLocalWaterings Waterings, StubPreferences Preferences, StubUserSession Session) Create()
++    {
++        var plants = new FakePlantRepository();
++        var waterings = new FakeLocalWaterings();
++        var preferences = new StubPreferences();
++        var session = new StubUserSession { IsLoggedIn = true, UserId = "user-1", ProfileId = "account:user-1" };
++
++        return (new SyncStatusService(preferences, session, plants, waterings), plants, waterings, preferences, session);
++    }
++
++    [Fact]
++    public async Task RefreshAsync_counts_unsynced_plants_and_waterings()
++    {
++        var (status, plants, waterings, _, _) = Create();
++        plants.Plants.Add(new Plant { Name = "A", IsSynced = false });
++        plants.Plants.Add(new Plant { Name = "B", IsSynced = true });
++        waterings.Items.Add(new Watering { IsSynced = false });
++        waterings.Items.Add(new Watering { IsSynced = true });
++
++        await status.RefreshAsync();
++
++        Assert.Equal(2, status.PendingChanges);
++        Assert.Null(status.LastSuccessUtc);
++    }
++
++    [Fact]
++    public async Task RecordSuccessAsync_remembers_the_time_and_clears_the_failure()
++    {
++        var (status, _, _, preferences, session) = Create();
++        status.RecordFailure(SyncFailureKind.Network);
++
++        await status.RecordSuccessAsync();
++
++        Assert.Null(status.LastFailure);
++        Assert.NotNull(status.LastSuccessUtc);
++
++        // Un nouvel objet (rechargement de la page) retrouve l'heure mémorisée pour ce profil.
++        var reloaded = new SyncStatusService(preferences, session, new FakePlantRepository(), new FakeLocalWaterings());
++        await reloaded.RefreshAsync();
++
++        Assert.NotNull(reloaded.LastSuccessUtc);
++        Assert.True((reloaded.LastSuccessUtc!.Value - status.LastSuccessUtc!.Value).Duration() < TimeSpan.FromSeconds(1));
++    }
++
++    [Fact]
++    public async Task The_last_success_is_kept_per_profile()
++    {
++        var (status, plants, waterings, preferences, session) = Create();
++        await status.RecordSuccessAsync();
++
++        session.ProfileId = "account:user-2";
++        var other = new SyncStatusService(preferences, session, plants, waterings);
++        await other.RefreshAsync();
++
++        Assert.Null(other.LastSuccessUtc);
++    }
++
++    [Fact]
++    public void RecordFailure_keeps_the_kind_and_raises_Changed()
++    {
++        var (status, _, _, _, _) = Create();
++        var raised = 0;
++        status.Changed += () => raised++;
++
++        status.RecordFailure(SyncFailureKind.Offline);
++
++        Assert.Equal(SyncFailureKind.Offline, status.LastFailure);
++        Assert.Equal(1, raised);
++    }
++
++    // Un stockage local en panne ne doit jamais transformer une synchronisation réussie en échec.
++    [Fact]
++    public async Task A_counting_error_does_not_throw()
++    {
++        var (status, _, waterings, _, _) = Create();
++        waterings.Throw = true;
++
++        await status.RecordSuccessAsync();
++        await status.RefreshAsync();
++
++        Assert.NotNull(status.LastSuccessUtc);
++        Assert.Equal(0, status.PendingChanges);
++    }
++}
+diff --git a/MyPlants/Components/SyncStatus.razor b/MyPlants/Components/SyncStatus.razor
+new file mode 100644
+index 0000000..30e086a
+--- /dev/null
++++ b/MyPlants/Components/SyncStatus.razor
+@@ -0,0 +1,108 @@
++@using System.Globalization
++@using MyPlants.Extensions
++@using MyPlants.Interfaces.IServices
++@using MyPlants.Resources
++@using MyPlants.Services
++
++@implements IDisposable
++
++@inject SyncStatusService Status
++@inject IUserSessionService UserSession
++@inject IPlantSyncService SyncService
++@inject OnlineOfflineService OnlineOffline
++
++@* État de la synchronisation : dernière réussite, modifications en attente, erreur ou hors ligne avec « Réessayer ». *@
++<section class="mb-4" aria-labelledby="syncStatusTitle">
++    <h2 class="h5" id="syncStatusTitle">@SharedResource.Sync_Status_Title</h2>
++
++    @if (!UserSession.IsLoggedIn)
++    {
++        <p class="text-muted">@SharedResource.Sync_Status_Guest</p>
++    }
++    else
++    {
++        <p class="mb-1">
++            @if (Status.LastSuccessUtc is { } last)
++            {
++                var local = last.ToLocalTime();
++                @(string.Format(SharedResource.Sync_Status_LastSuccess, local.ToDisplayDate(), local.ToString("t", CultureInfo.CurrentCulture)))
++            }
++            else
++            {
++                @SharedResource.Sync_Status_Never
++            }
++        </p>
++
++        <p class="mb-2">
++            @if (Status.PendingChanges > 0)
++            {
++                @(string.Format(SharedResource.Sync_Status_Pending, Status.PendingChanges))
++            }
++            else
++            {
++                @SharedResource.Sync_Status_UpToDate
++            }
++        </p>
++
++        @if (!OnlineOffline.IsOnline)
++        {
++            <div class="alert alert-warning py-2" role="status">@SyncMessages.For(Models.SyncFailureKind.Offline)</div>
++        }
++        else if (Status.LastFailure is { } failure)
++        {
++            <div class="alert alert-danger py-2" role="alert">@SyncMessages.For(failure)</div>
++        }
++
++        <button type="button"
++                class="btn btn-outline-primary"
++                @onclick="RetryAsync"
++                disabled="@(retrying || !OnlineOffline.IsOnline)">
++            @(Status.LastFailure is null ? SharedResource.Sync_Button : SharedResource.Sync_Status_Retry)
++        </button>
++    }
++</section>
++
++@code {
++    private bool retrying;
++
++    protected override async Task OnInitializedAsync()
++    {
++        Status.Changed += OnChanged;
++        OnlineOffline.OnStatusChanged += OnNetworkChanged;
++        UserSession.OnSessionChanged += OnChanged;
++
++        await Status.RefreshAsync();
++    }
++
++    private async Task RetryAsync()
++    {
++        if (retrying)
++            return;
++
++        retrying = true;
++
++        try
++        {
++            // Le résultat (succès ou échec) arrive par Status.Changed.
++            await SyncService.SyncAsync();
++        }
++        catch (Exception)
++        {
++        }
++        finally
++        {
++            retrying = false;
++        }
++    }
++
++    private void OnChanged() => InvokeAsync(StateHasChanged);
++
++    private void OnNetworkChanged(bool isOnline) => InvokeAsync(StateHasChanged);
++
++    public void Dispose()
++    {
++        Status.Changed -= OnChanged;
++        OnlineOffline.OnStatusChanged -= OnNetworkChanged;
++        UserSession.OnSessionChanged -= OnChanged;
++    }
++}
+diff --git a/MyPlants/Pages/Settings.razor b/MyPlants/Pages/Settings.razor
+index 19c24f8..58fd3fa 100644
+--- a/MyPlants/Pages/Settings.razor
++++ b/MyPlants/Pages/Settings.razor
+@@ -16,6 +16,8 @@
+ 
+ <DateSettings />
+ 
++<SyncStatus />
++
+ <AutoSyncSettings />
+ 
+ <BackupSettings />
+diff --git a/MyPlants/Program.cs b/MyPlants/Program.cs
+index f419fb9..398990c 100644
+--- a/MyPlants/Program.cs
++++ b/MyPlants/Program.cs
+@@ -38,6 +38,7 @@ builder.Services
+     .AddScoped<DateDisplayService>()
+     .AddScoped<AutoSyncService>()
+     .AddScoped<SyncCursorStore>()
++    .AddScoped<SyncStatusService>()
+     .AddScoped<DueCountService>()
+     .AddScoped<IDueCountRefresher>(sp => sp.GetRequiredService<DueCountService>())
+     .AddScoped<BackupService>()
+diff --git a/MyPlants/Resources/SharedResource.Designer.cs b/MyPlants/Resources/SharedResource.Designer.cs
+index 2efd714..23003ed 100644
+--- a/MyPlants/Resources/SharedResource.Designer.cs
++++ b/MyPlants/Resources/SharedResource.Designer.cs
+@@ -1599,6 +1599,69 @@ namespace MyPlants.Resources {
+             }
+         }
+         
++        /// <summary>
++        ///   Looks up a localized string similar to Sync status.
++        /// </summary>
++        public static string Sync_Status_Title {
++            get {
++                return ResourceManager.GetString("Sync_Status_Title", resourceCulture);
++            }
++        }
++        
++        /// <summary>
++        ///   Looks up a localized string similar to You're not signed in: your plants stay on this device only..
++        /// </summary>
++        public static string Sync_Status_Guest {
++            get {
++                return ResourceManager.GetString("Sync_Status_Guest", resourceCulture);
++            }
++        }
++        
++        /// <summary>
++        ///   Looks up a localized string similar to Last successful sync: {0} at {1}..
++        /// </summary>
++        public static string Sync_Status_LastSuccess {
++            get {
++                return ResourceManager.GetString("Sync_Status_LastSuccess", resourceCulture);
++            }
++        }
++        
++        /// <summary>
++        ///   Looks up a localized string similar to No sync has been completed on this device yet..
++        /// </summary>
++        public static string Sync_Status_Never {
++            get {
++                return ResourceManager.GetString("Sync_Status_Never", resourceCulture);
++            }
++        }
++        
++        /// <summary>
++        ///   Looks up a localized string similar to Changes waiting to be sent: {0}..
++        /// </summary>
++        public static string Sync_Status_Pending {
++            get {
++                return ResourceManager.GetString("Sync_Status_Pending", resourceCulture);
++            }
++        }
++        
++        /// <summary>
++        ///   Looks up a localized string similar to Nothing waiting to be sent..
++        /// </summary>
++        public static string Sync_Status_UpToDate {
++            get {
++                return ResourceManager.GetString("Sync_Status_UpToDate", resourceCulture);
++            }
++        }
++        
++        /// <summary>
++        ///   Looks up a localized string similar to Try again.
++        /// </summary>
++        public static string Sync_Status_Retry {
++            get {
++                return ResourceManager.GetString("Sync_Status_Retry", resourceCulture);
++            }
++        }
++        
+         /// <summary>
+         ///   Recherche une chaîne localisée semblable à Syncing….
+         /// </summary>
+diff --git a/MyPlants/Resources/SharedResource.ar.resx b/MyPlants/Resources/SharedResource.ar.resx
+index 0786a5f..6fbb38c 100644
+--- a/MyPlants/Resources/SharedResource.ar.resx
++++ b/MyPlants/Resources/SharedResource.ar.resx
+@@ -402,6 +402,27 @@
+   <data name="Sync_Error_Server" xml:space="preserve">
+     <value>تعذّر على الخادم معالجة المزامنة. تبقى تعديلاتك على هذا الجهاز؛ حاول مرة أخرى لاحقاً.</value>
+   </data>
++  <data name="Sync_Status_Title" xml:space="preserve">
++    <value>حالة المزامنة</value>
++  </data>
++  <data name="Sync_Status_Guest" xml:space="preserve">
++    <value>أنت غير مسجّل الدخول: تبقى نباتاتك على هذا الجهاز فقط.</value>
++  </data>
++  <data name="Sync_Status_LastSuccess" xml:space="preserve">
++    <value>آخر مزامنة ناجحة: {0} عند {1}.</value>
++  </data>
++  <data name="Sync_Status_Never" xml:space="preserve">
++    <value>لم تكتمل أي مزامنة على هذا الجهاز بعد.</value>
++  </data>
++  <data name="Sync_Status_Pending" xml:space="preserve">
++    <value>التعديلات في انتظار الإرسال: {0}.</value>
++  </data>
++  <data name="Sync_Status_UpToDate" xml:space="preserve">
++    <value>لا شيء في انتظار الإرسال.</value>
++  </data>
++  <data name="Sync_Status_Retry" xml:space="preserve">
++    <value>إعادة المحاولة</value>
++  </data>
+   <data name="Auth_Login" xml:space="preserve">
+     <value>تسجيل الدخول</value>
+   </data>
+diff --git a/MyPlants/Resources/SharedResource.fr.resx b/MyPlants/Resources/SharedResource.fr.resx
+index 8407fba..a589aab 100644
+--- a/MyPlants/Resources/SharedResource.fr.resx
++++ b/MyPlants/Resources/SharedResource.fr.resx
+@@ -402,6 +402,27 @@
+   <data name="Sync_Error_Server" xml:space="preserve">
+     <value>Le serveur n'a pas pu traiter la synchronisation. Tes modifications restent sur cet appareil ; réessaie plus tard.</value>
+   </data>
++  <data name="Sync_Status_Title" xml:space="preserve">
++    <value>État de la synchronisation</value>
++  </data>
++  <data name="Sync_Status_Guest" xml:space="preserve">
++    <value>Tu n'es pas connecté : tes plantes restent uniquement sur cet appareil.</value>
++  </data>
++  <data name="Sync_Status_LastSuccess" xml:space="preserve">
++    <value>Dernière synchronisation réussie : {0} à {1}.</value>
++  </data>
++  <data name="Sync_Status_Never" xml:space="preserve">
++    <value>Aucune synchronisation n'a encore abouti sur cet appareil.</value>
++  </data>
++  <data name="Sync_Status_Pending" xml:space="preserve">
++    <value>Modifications en attente d'envoi : {0}.</value>
++  </data>
++  <data name="Sync_Status_UpToDate" xml:space="preserve">
++    <value>Rien en attente d'envoi.</value>
++  </data>
++  <data name="Sync_Status_Retry" xml:space="preserve">
++    <value>Réessayer</value>
++  </data>
+   <data name="Auth_Login" xml:space="preserve">
+     <value>Se connecter</value>
+   </data>
+diff --git a/MyPlants/Resources/SharedResource.resx b/MyPlants/Resources/SharedResource.resx
+index 06e67e8..f3e1992 100644
+--- a/MyPlants/Resources/SharedResource.resx
++++ b/MyPlants/Resources/SharedResource.resx
+@@ -402,6 +402,27 @@
+   <data name="Sync_Error_Server" xml:space="preserve">
+     <value>The server couldn't process the sync. Your changes stay on this device; try again later.</value>
+   </data>
++  <data name="Sync_Status_Title" xml:space="preserve">
++    <value>Sync status</value>
++  </data>
++  <data name="Sync_Status_Guest" xml:space="preserve">
++    <value>You're not signed in: your plants stay on this device only.</value>
++  </data>
++  <data name="Sync_Status_LastSuccess" xml:space="preserve">
++    <value>Last successful sync: {0} at {1}.</value>
++  </data>
++  <data name="Sync_Status_Never" xml:space="preserve">
++    <value>No sync has been completed on this device yet.</value>
++  </data>
++  <data name="Sync_Status_Pending" xml:space="preserve">
++    <value>Changes waiting to be sent: {0}.</value>
++  </data>
++  <data name="Sync_Status_UpToDate" xml:space="preserve">
++    <value>Nothing waiting to be sent.</value>
++  </data>
++  <data name="Sync_Status_Retry" xml:space="preserve">
++    <value>Try again</value>
++  </data>
+   <data name="Auth_Login" xml:space="preserve">
+     <value>Log in</value>
+   </data>
+diff --git a/MyPlants/Services/PlantSyncService.cs b/MyPlants/Services/PlantSyncService.cs
+index e6339b6..1552bb5 100644
+--- a/MyPlants/Services/PlantSyncService.cs
++++ b/MyPlants/Services/PlantSyncService.cs
+@@ -22,6 +22,7 @@ public sealed class PlantSyncService : IPlantSyncService
+     private readonly IUserSessionService _userSessionService;
+     private readonly OnlineOfflineService _onlineOffline;
+     private readonly SyncCursorStore _cursors;
++    private readonly SyncStatusService _status;
+ 
+     // Une seule synchronisation à la fois : le bouton manuel et la synchronisation automatique
+     // peuvent se déclencher en même temps, la seconde attend alors la fin de la première.
+@@ -34,7 +35,8 @@ public sealed class PlantSyncService : IPlantSyncService
+         ISupabaseWateringRepository cloudWaterings,
+         IUserSessionService userSessionService,
+         OnlineOfflineService onlineOffline,
+-        SyncCursorStore cursors)
++        SyncCursorStore cursors,
++        SyncStatusService status)
+     {
+         _localPlants = localPlants;
+         _cloudPlants = cloudPlants;
+@@ -43,9 +45,28 @@ public sealed class PlantSyncService : IPlantSyncService
+         _userSessionService = userSessionService;
+         _onlineOffline = onlineOffline;
+         _cursors = cursors;
++        _status = status;
+     }
+ 
+     public async Task<SyncResult> SyncAsync()
++    {
++        try
++        {
++            var result = await SyncCoreAsync();
++
++            await _status.RecordSuccessAsync();
++
++            return result;
++        }
++        catch (Exception ex)
++        {
++            // Mémorisé pour l'écran d'état (synchronisations manuelles et automatiques confondues).
++            _status.RecordFailure(SyncFailureClassifier.Classify(ex));
++            throw;
++        }
++    }
++
++    private async Task<SyncResult> SyncCoreAsync()
+     {
+         await _gate.WaitAsync();
+ 
+diff --git a/MyPlants/Services/SyncStatusService.cs b/MyPlants/Services/SyncStatusService.cs
+new file mode 100644
+index 0000000..96efbda
+--- /dev/null
++++ b/MyPlants/Services/SyncStatusService.cs
+@@ -0,0 +1,116 @@
++using System.Globalization;
++
++using MyPlants.Interfaces.IRepositories;
++using MyPlants.Interfaces.IServices;
++using MyPlants.Models;
++
++namespace MyPlants.Services;
++
++/// <summary>
++/// État de la synchronisation, pour l'afficher : heure de la dernière synchronisation réussie (mémorisée
++/// par profil sur l'appareil), dernier échec et nombre de modifications encore à envoyer.
++/// Mis à jour par <see cref="PlantSyncService"/> ; ne lève jamais d'exception.
++/// </summary>
++public sealed class SyncStatusService
++{
++    private const string LAST_SUCCESS_KEY = "sync-last-success";
++
++    private readonly IPreferencesService _preferences;
++    private readonly IUserSessionService _session;
++    private readonly IPlantRepository _plants;
++    private readonly ILocalWateringRepository _waterings;
++
++    public SyncStatusService(
++        IPreferencesService preferences,
++        IUserSessionService session,
++        IPlantRepository plants,
++        ILocalWateringRepository waterings)
++    {
++        _preferences = preferences;
++        _session = session;
++        _plants = plants;
++        _waterings = waterings;
++    }
++
++    /// <summary>Instant (UTC) de la dernière synchronisation réussie de ce profil ; null si jamais.</summary>
++    public DateTime? LastSuccessUtc { get; private set; }
++
++    /// <summary>Cause de l'échec de la dernière tentative ; null si elle a réussi ou si rien n'a été tenté.</summary>
++    public SyncFailureKind? LastFailure { get; private set; }
++
++    /// <summary>Plantes (suppressions comprises) et arrosages pas encore envoyés au cloud.</summary>
++    public int PendingChanges { get; private set; }
++
++    /// <summary>Levé à chaque changement de l'état.</summary>
++    public event Action? Changed;
++
++    /// <summary>Relit l'heure mémorisée et recompte les modifications en attente (profil courant).</summary>
++    public async Task RefreshAsync()
++    {
++        LastSuccessUtc = await ReadLastSuccessAsync();
++        PendingChanges = await CountPendingAsync(PendingChanges);
++
++        Changed?.Invoke();
++    }
++
++    public async Task RecordSuccessAsync()
++    {
++        var now = DateTime.UtcNow;
++
++        LastSuccessUtc = now;
++        LastFailure = null;
++
++        try
++        {
++            await _preferences.SetAsync(Key(), now.ToString("O", CultureInfo.InvariantCulture));
++        }
++        catch (Exception)
++        {
++            // Stockage indisponible : l'heure reste affichée pendant cette session.
++        }
++
++        PendingChanges = await CountPendingAsync(PendingChanges);
++
++        Changed?.Invoke();
++    }
++
++    public void RecordFailure(SyncFailureKind kind)
++    {
++        LastFailure = kind;
++
++        Changed?.Invoke();
++    }
++
++    private string Key() => $"{LAST_SUCCESS_KEY}:{_session.ProfileId ?? "guest"}";
++
++    private async Task<DateTime?> ReadLastSuccessAsync()
++    {
++        try
++        {
++            var saved = await _preferences.GetAsync(Key());
++
++            return DateTime.TryParse(saved, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var value)
++                ? value.ToUniversalTime()
++                : null;
++        }
++        catch (Exception)
++        {
++            return null;
++        }
++    }
++
++    private async Task<int> CountPendingAsync(int fallback)
++    {
++        try
++        {
++            var plants = await _plants.GetUnsyncedAsync();
++            var waterings = await _waterings.GetAllAsync();
++
++            return plants.Count + waterings.Count(watering => !watering.IsSynced);
++        }
++        catch (Exception)
++        {
++            return fallback;
++        }
++    }
++}
+diff --git a/MyPlants.Tests/js/crossTabLock.test.mjs b/MyPlants.Tests/js/crossTabLock.test.mjs
+new file mode 100644
+index 0000000..1482c03
+--- /dev/null
++++ b/MyPlants.Tests/js/crossTabLock.test.mjs
+@@ -0,0 +1,87 @@
++// Tests de MyPlants/wwwroot/js/crossTabLock.js (verrou partagé entre onglets).
++// Le script est un script classique (window.myPlantsLocks) : il est exécuté dans un contexte isolé,
++// avec un faux navigator.locks qui reproduit l'exclusion mutuelle de l'API réelle.
++
++import assert from "node:assert/strict";
++import { readFileSync } from "node:fs";
++import { test } from "node:test";
++import vm from "node:vm";
++
++const source = readFileSync(new URL("../../MyPlants/wwwroot/js/crossTabLock.js", import.meta.url), "utf8");
++
++// Même nom => un seul détenteur à la fois, les autres attendent dans l'ordre d'arrivée.
++function fakeLocks() {
++    const tails = new Map();
++
++    return {
++        request(name, callback) {
++            const previous = tails.get(name) ?? Promise.resolve();
++            const run = previous.then(() => callback({ name }));
++            tails.set(name, run.catch(() => { }));
++            return run;
++        }
++    };
++}
++
++function load(navigator) {
++    const window = {};
++    vm.runInNewContext(source, { window, navigator, Promise, Map });
++    return window.myPlantsLocks;
++}
++
++const tick = () => new Promise(resolve => setImmediate(resolve));
++
++test("sans navigator.locks, acquire renvoie 0 sans attendre", async () => {
++    assert.equal(await load({}).acquire("sync"), 0);
++    assert.equal(await load(undefined).acquire("sync"), 0);
++});
++
++test("un jeton positif est renvoyé quand le verrou est libre", async () => {
++    const locks = load({ locks: fakeLocks() });
++    const token = await locks.acquire("sync");
++    assert.ok(token > 0);
++    locks.release(token);
++});
++
++test("une seconde demande attend la libération de la première", async () => {
++    const locks = load({ locks: fakeLocks() });
++    const events = [];
++
++    const first = await locks.acquire("sync");
++    events.push("A pris");
++
++    const second = locks.acquire("sync").then(token => { events.push("B pris"); return token; });
++    await tick(); await tick();
++    assert.deepEqual(events, ["A pris"], "B ne doit pas passer tant que A tient le verrou");
++
++    locks.release(first);
++    events.push("A libéré");
++    const secondToken = await second;
++
++    assert.deepEqual(events, ["A pris", "A libéré", "B pris"]);
++    assert.ok(secondToken > first);
++    locks.release(secondToken);
++});
++
++test("des noms différents ne s'attendent pas", async () => {
++    const locks = load({ locks: fakeLocks() });
++    const a = await locks.acquire("a");
++    const b = await locks.acquire("b");
++    assert.ok(a > 0 && b > 0);
++});
++
++test("libérer deux fois, ou un jeton inconnu, est sans effet", async () => {
++    const locks = load({ locks: fakeLocks() });
++    const token = await locks.acquire("sync");
++    locks.release(token);
++    locks.release(token);
++    locks.release(9999);
++
++    const next = await locks.acquire("sync");
++    assert.ok(next > 0);
++});
++
++test("si la demande de verrou échoue, acquire échoue au lieu de bloquer", async () => {
++    const locks = load({ locks: { request: () => Promise.reject(new Error("refusé")) } });
++    await assert.rejects(locks.acquire("sync"), /refusé/);
++});
+diff --git a/MyPlants/Interfaces/IServices/ICrossTabLock.cs b/MyPlants/Interfaces/IServices/ICrossTabLock.cs
+new file mode 100644
+index 0000000..3bbe16c
+--- /dev/null
++++ b/MyPlants/Interfaces/IServices/ICrossTabLock.cs
+@@ -0,0 +1,10 @@
++namespace MyPlants.Interfaces.IServices;
++
++/// <summary>
++/// Verrou partagé entre tous les onglets de l'application. <see cref="AcquireAsync"/> attend son tour ;
++/// le verrou est relâché en libérant (Dispose) la valeur renvoyée.
++/// </summary>
++public interface ICrossTabLock
++{
++    Task<IAsyncDisposable> AcquireAsync(string name);
++}
+diff --git a/MyPlants/Program.cs b/MyPlants/Program.cs
+index 398990c..e96dc98 100644
+--- a/MyPlants/Program.cs
++++ b/MyPlants/Program.cs
+@@ -39,6 +39,7 @@ builder.Services
+     .AddScoped<AutoSyncService>()
+     .AddScoped<SyncCursorStore>()
+     .AddScoped<SyncStatusService>()
++    .AddScoped<ICrossTabLock, BrowserLockService>()
+     .AddScoped<DueCountService>()
+     .AddScoped<IDueCountRefresher>(sp => sp.GetRequiredService<DueCountService>())
+     .AddScoped<BackupService>()
+diff --git a/MyPlants/Services/BrowserLockService.cs b/MyPlants/Services/BrowserLockService.cs
+new file mode 100644
+index 0000000..5c2bad7
+--- /dev/null
++++ b/MyPlants/Services/BrowserLockService.cs
+@@ -0,0 +1,75 @@
++using Microsoft.JSInterop;
++
++using MyPlants.Interfaces.IServices;
++
++namespace MyPlants.Services;
++
++/// <summary>
++/// Verrou entre onglets via navigator.locks (wwwroot/js/crossTabLock.js).
++/// Si l'API n'existe pas, ou si l'appel JavaScript échoue, la méthode renvoie tout de suite un verrou
++/// sans effet : la synchronisation reste protégée dans l'onglet par le verrou interne de <see cref="PlantSyncService"/>.
++/// </summary>
++public sealed class BrowserLockService : ICrossTabLock
++{
++    private readonly IJSRuntime _js;
++
++    public BrowserLockService(IJSRuntime js)
++    {
++        _js = js;
++    }
++
++    public async Task<IAsyncDisposable> AcquireAsync(string name)
++    {
++        try
++        {
++            var token = await _js.InvokeAsync<int>("myPlantsLocks.acquire", name);
++
++            return token > 0 ? new Lease(_js, token) : NoCrossTabLock.Lease;
++        }
++        catch (Exception ex) when (ex is JSException or JSDisconnectedException)
++        {
++            return NoCrossTabLock.Lease;
++        }
++    }
++
++    private sealed class Lease : IAsyncDisposable
++    {
++        private readonly IJSRuntime _js;
++        private readonly int _token;
++        private int _released;
++
++        public Lease(IJSRuntime js, int token)
++        {
++            _js = js;
++            _token = token;
++        }
++
++        public async ValueTask DisposeAsync()
++        {
++            if (Interlocked.Exchange(ref _released, 1) == 1)
++                return;
++
++            try
++            {
++                await _js.InvokeVoidAsync("myPlantsLocks.release", _token);
++            }
++            catch (Exception ex) when (ex is JSException or JSDisconnectedException)
++            {
++                // Page en cours de fermeture : le navigateur libère lui-même le verrou.
++            }
++        }
++    }
++}
++
++/// <summary>Verrou sans effet, pour les cas sans API de verrou partagé et pour les tests.</summary>
++public sealed class NoCrossTabLock : ICrossTabLock
++{
++    internal static readonly IAsyncDisposable Lease = new EmptyLease();
++
++    public Task<IAsyncDisposable> AcquireAsync(string name) => Task.FromResult(Lease);
++
++    private sealed class EmptyLease : IAsyncDisposable
++    {
++        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
++    }
++}
+diff --git a/MyPlants/Services/PlantSyncService.cs b/MyPlants/Services/PlantSyncService.cs
+index 1552bb5..1fd311e 100644
+--- a/MyPlants/Services/PlantSyncService.cs
++++ b/MyPlants/Services/PlantSyncService.cs
+@@ -13,6 +13,8 @@ public sealed class PlantSyncService : IPlantSyncService
+ {
+     // Recul appliqué au point de reprise : une transaction du serveur peut être validée après une
+     // plus récente. Relire un peu de données déjà vues est sans danger (la comparaison les ignore).
++    private const string CrossTabLockName = "myplants-sync";
++
+     private static readonly TimeSpan CursorOverlap = TimeSpan.FromMinutes(5);
+ 
+     private readonly IPlantRepository _localPlants;
+@@ -23,6 +25,7 @@ public sealed class PlantSyncService : IPlantSyncService
+     private readonly OnlineOfflineService _onlineOffline;
+     private readonly SyncCursorStore _cursors;
+     private readonly SyncStatusService _status;
++    private readonly ICrossTabLock _crossTabLock;
+ 
+     // Une seule synchronisation à la fois : le bouton manuel et la synchronisation automatique
+     // peuvent se déclencher en même temps, la seconde attend alors la fin de la première.
+@@ -36,7 +39,8 @@ public sealed class PlantSyncService : IPlantSyncService
+         IUserSessionService userSessionService,
+         OnlineOfflineService onlineOffline,
+         SyncCursorStore cursors,
+-        SyncStatusService status)
++        SyncStatusService status,
++        ICrossTabLock crossTabLock)
+     {
+         _localPlants = localPlants;
+         _cloudPlants = cloudPlants;
+@@ -46,6 +50,7 @@ public sealed class PlantSyncService : IPlantSyncService
+         _onlineOffline = onlineOffline;
+         _cursors = cursors;
+         _status = status;
++        _crossTabLock = crossTabLock;
+     }
+ 
+     public async Task<SyncResult> SyncAsync()
+@@ -87,6 +92,10 @@ public sealed class PlantSyncService : IPlantSyncService
+                     "Aucun compte connecté : synchronisation impossible.");
+             }
+ 
++            // Un seul onglet à la fois (B1) : les autres attendent ici. Tout ce qui suit (lecture locale, envois,
++            // écriture du point de reprise) se fait sous ce verrou, relâché à la sortie, même en cas d'erreur.
++            await using var crossTabLease = await _crossTabLock.AcquireAsync(CrossTabLockName);
++
+             var localPlants = await GetLocalPlantsAsync();
+ 
+             try
+diff --git a/MyPlants/wwwroot/index.html b/MyPlants/wwwroot/index.html
+index fa4b7ec..d18f75c 100644
+--- a/MyPlants/wwwroot/index.html
++++ b/MyPlants/wwwroot/index.html
+@@ -37,6 +37,7 @@
+     <script src="js/localization.js"></script>
+     <script src="js/localStorage.js"></script>
+     <script src="js/authLink.js"></script>
++    <script src="js/crossTabLock.js"></script>
+     <script src="js/autoSync.js"></script>
+     <script src="js/badge.js"></script>
+     <script src="js/files.js"></script>
+diff --git a/MyPlants/wwwroot/js/crossTabLock.js b/MyPlants/wwwroot/js/crossTabLock.js
+new file mode 100644
+index 0000000..dc35072
+--- /dev/null
++++ b/MyPlants/wwwroot/js/crossTabLock.js
+@@ -0,0 +1,38 @@
++// Verrou partagé entre tous les onglets et fenêtres de l'application (navigator.locks).
++// Sert à ne lancer qu'une synchronisation à la fois, même si l'application est ouverte plusieurs fois.
++//
++// acquire(name) attend son tour, puis renvoie un jeton (> 0) : le verrou reste pris jusqu'à release(jeton).
++// Renvoie 0 si l'API n'existe pas (navigateur ancien, contexte non sécurisé) : l'appelant continue alors
++// sans verrou partagé, avec son verrou interne à l'onglet. Un verrou est libéré automatiquement par le
++// navigateur si l'onglet qui le détient est fermé.
++window.myPlantsLocks = (() => {
++    const releasers = new Map();
++    let nextToken = 1;
++
++    function acquire(name) {
++        if (typeof navigator === "undefined" || !navigator.locks || typeof navigator.locks.request !== "function") {
++            return Promise.resolve(0);
++        }
++
++        return new Promise((resolve, reject) => {
++            const request = navigator.locks.request(name, () => new Promise(release => {
++                const token = nextToken++;
++                releasers.set(token, release);
++                resolve(token);
++            }));
++
++            // Si la demande elle-même échoue (nom refusé, page en cours de fermeture), on ne bloque personne.
++            Promise.resolve(request).catch(reject);
++        });
++    }
++
++    function release(token) {
++        const releaseLock = releasers.get(token);
++        if (!releaseLock) return;
++
++        releasers.delete(token);
++        releaseLock();
++    }
++
++    return { acquire, release };
++})();

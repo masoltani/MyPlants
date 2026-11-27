@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.21.0",
+    "date": "2026-11-27",
+    "changes": {
+      "fr": [
+        "Nouvelle fonctionnalité : indicateur d'état de synchronisation"
+      ],
+      "en": [
+        "New feature: synchronization status indicator"
+      ],
+      "ar": [
+        "ميزة جديدة: مؤشر لحالة المزامنة"
+      ]
+    }
+  },
+  {
     "version": "0.20.0",
     "date": "2026-11-26",
     "changes": {

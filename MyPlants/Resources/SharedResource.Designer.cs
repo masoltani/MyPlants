@@ -1600,6 +1600,69 @@ namespace MyPlants.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Sync status.
+        /// </summary>
+        public static string Sync_Status_Title {
+            get {
+                return ResourceManager.GetString("Sync_Status_Title", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to You're not signed in: your plants stay on this device only..
+        /// </summary>
+        public static string Sync_Status_Guest {
+            get {
+                return ResourceManager.GetString("Sync_Status_Guest", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Last successful sync: {0} at {1}..
+        /// </summary>
+        public static string Sync_Status_LastSuccess {
+            get {
+                return ResourceManager.GetString("Sync_Status_LastSuccess", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to No sync has been completed on this device yet..
+        /// </summary>
+        public static string Sync_Status_Never {
+            get {
+                return ResourceManager.GetString("Sync_Status_Never", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Changes waiting to be sent: {0}..
+        /// </summary>
+        public static string Sync_Status_Pending {
+            get {
+                return ResourceManager.GetString("Sync_Status_Pending", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Nothing waiting to be sent..
+        /// </summary>
+        public static string Sync_Status_UpToDate {
+            get {
+                return ResourceManager.GetString("Sync_Status_UpToDate", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Try again.
+        /// </summary>
+        public static string Sync_Status_Retry {
+            get {
+                return ResourceManager.GetString("Sync_Status_Retry", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Recherche une chaîne localisée semblable à Syncing….
         /// </summary>
         public static string Sync_InProgress {
