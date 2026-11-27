@@ -1,12 +1,14 @@
 using Microsoft.JSInterop;
 
+using MyPlants.Interfaces.IServices;
+
 namespace MyPlants.Services;
 
 /// <summary>
 /// Service de détection de l'état réseau (online/offline).
 /// Émet des événements quand l'état change, permettant à l'application de s'adapter.
 /// </summary>
-public class OnlineOfflineService
+public class OnlineOfflineService : IOnlineOfflineService
 {
     private readonly IJSRuntime _js;
     private bool _isOnline = true;

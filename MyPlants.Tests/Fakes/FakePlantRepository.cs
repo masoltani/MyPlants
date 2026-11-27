@@ -17,6 +17,9 @@ public sealed class FakePlantRepository : IPlantRepository
     /// <summary>Vrai pour simuler une source qui renverrait aussi les plantes supprimées.</summary>
     public bool ReturnDeletedPlants { get; set; }
 
+    /// <summary>Identifiants « déjà pris » dans le stockage (autre profil, plante supprimée) : AddAsync et AddWateringAsync les refusent.</summary>
+    public HashSet<Guid> TakenIds { get; } = [];
+
     /// <summary>Nombre de lectures de la liste, pour vérifier qu'un rafraîchissement a eu lieu.</summary>
     public int GetAllCalls { get; private set; }
 
@@ -34,6 +37,9 @@ public sealed class FakePlantRepository : IPlantRepository
 
     public Task AddAsync(Plant plant)
     {
+        if (TakenIds.Contains(plant.Id))
+            throw new InvalidOperationException("Identifiant déjà utilisé.");
+
         plant.IsSynced = false;
         Plants.Add(plant);
 
@@ -102,6 +108,9 @@ public sealed class FakePlantRepository : IPlantRepository
 
     public Task AddWateringAsync(Watering watering)
     {
+        if (TakenIds.Contains(watering.Id))
+            throw new InvalidOperationException("Identifiant déjà utilisé.");
+
         Waterings.Add(watering);
 
         return Task.CompletedTask;

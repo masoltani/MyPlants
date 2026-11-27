@@ -22,7 +22,7 @@ public sealed class PlantSyncService : IPlantSyncService
     private readonly ILocalWateringRepository _localWaterings;
     private readonly ISupabaseWateringRepository _cloudWaterings;
     private readonly IUserSessionService _userSessionService;
-    private readonly OnlineOfflineService _onlineOffline;
+    private readonly IOnlineOfflineService _onlineOffline;
     private readonly SyncCursorStore _cursors;
     private readonly SyncStatusService _status;
     private readonly ICrossTabLock _crossTabLock;
@@ -37,7 +37,7 @@ public sealed class PlantSyncService : IPlantSyncService
         ILocalWateringRepository localWaterings,
         ISupabaseWateringRepository cloudWaterings,
         IUserSessionService userSessionService,
-        OnlineOfflineService onlineOffline,
+        IOnlineOfflineService onlineOffline,
         SyncCursorStore cursors,
         SyncStatusService status,
         ICrossTabLock crossTabLock)

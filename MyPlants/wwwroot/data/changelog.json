@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.22.0",
+    "date": "2026-11-27",
+    "changes": {
+      "fr": [
+        "Fiabilité : tests automatisés renforcés pour la synchronisation, la sauvegarde et les rappels d'arrosage"
+      ],
+      "en": [
+        "Reliability: stronger automated tests for synchronization, backup and watering reminders"
+      ],
+      "ar": [
+        "الموثوقية: اختبارات آلية أقوى للمزامنة والنسخ الاحتياطي وتذكيرات الري"
+      ]
+    }
+  },
+  {
     "version": "0.21.0",
     "date": "2026-11-27",
     "changes": {

@@ -31,6 +31,7 @@ builder.Services
     .AddSingleton<AppInfoService>()
     .AddSingleton<LocalizationService>()
     .AddSingleton<OnlineOfflineService>()
+    .AddSingleton<IOnlineOfflineService>(sp => sp.GetRequiredService<OnlineOfflineService>())
     .AddScoped<IUserSessionService, UserSessionService>()
     .AddScoped<IPlantSyncService, PlantSyncService>()
     .AddScoped<IChangelogService, ChangelogService>()
