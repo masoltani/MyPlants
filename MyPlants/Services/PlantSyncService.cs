@@ -185,9 +185,43 @@ public sealed class PlantSyncService : IPlantSyncService
         if (plan.ToPull.Count > 0)
             await _localWaterings.UpsertManyFromCloudAsync(plan.ToPull);
 
+        // Des arrosages supprimés sur un autre appareil : la date du dernier arrosage des plantes concernées
+        // est recalculée d'après l'historique restant.
+        var plantsWithDeletions = plan.ToPull
+            .Where(watering => watering.DeletedAt is not null)
+            .Select(watering => watering.PlantId)
+            .Distinct()
+            .ToList();
+
+        if (plantsWithDeletions.Count > 0)
+            await RecalculateLastWateredAsync(plantsWithDeletions);
+
         await SaveCursorAsync(SyncCursorStore.Waterings, changes.Cursor);
 
         return plan.ToPull.Count > 0;
+    }
+
+    // Remet LastWatered d'une plante d'accord avec son historique. N'écrit que si la valeur change : deux appareils
+    // arrivent au même résultat (fonction pure), il n'y a donc pas d'allers-retours de synchronisation.
+    private async Task RecalculateLastWateredAsync(IEnumerable<Guid> plantIds)
+    {
+        foreach (var plantId in plantIds)
+        {
+            var plant = await _localPlants.GetByIdAsync(plantId);
+
+            if (plant is null || plant.DeletedAt is not null)
+                continue;
+
+            var history = await _localPlants.GetWateringHistoryAsync(plantId);
+            var latest = WateringHistory.LatestDate(history);
+
+            if (WateringHistory.IsSameInstant(plant.LastWatered, latest))
+                continue;
+
+            plant.LastWatered = latest;
+
+            await _localPlants.UpdateAsync(plant);
+        }
     }
 
     // Point de départ de la lecture dans le cloud ; null = tout relire.

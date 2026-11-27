@@ -11,7 +11,7 @@ public class PlantSyncServiceTests
     private sealed class Context
     {
         public FakePlantRepository LocalPlants { get; } = new();
-        public FakeLocalWateringRepository LocalWaterings { get; } = new();
+        public FakeLocalWateringRepository LocalWaterings { get; }
         public FakeCloudPlants CloudPlants { get; } = new();
         public FakeCloudWaterings CloudWaterings { get; } = new();
         public StubUserSession Session { get; } = new() { IsLoggedIn = true, UserId = "user-1", ProfileId = "account:user-1" };
@@ -24,6 +24,7 @@ public class PlantSyncServiceTests
 
         public Context()
         {
+            LocalWaterings = new FakeLocalWateringRepository(LocalPlants.Waterings);
             Cursors = new SyncCursorStore(Preferences, Session);
             Status = new SyncStatusService(Preferences, Session, LocalPlants, LocalWaterings);
             Service = new PlantSyncService(
@@ -276,5 +277,95 @@ public class PlantSyncServiceTests
         Assert.Single(ctx.CloudPlants.Upserted);
         Assert.Equal(2, ctx.Lock.Acquired);
         Assert.Equal(2, ctx.Lock.Released);
+    }
+
+    // ---------------------------------------------------------------- suppression d'arrosages (D3, D4)
+
+    [Fact]
+    public async Task A_watering_deleted_locally_is_pushed_as_a_deletion_and_marked_synced()
+    {
+        var ctx = new Context();
+        var plant = PlantAt("A", T0, synced: true);
+        ctx.LocalPlants.Plants.Add(plant);
+        ctx.CloudPlants.Items.Add(new Plant { Id = plant.Id, Name = "A", UpdatedAt = T0, IsSynced = true });
+        var watering = new Watering { PlantId = plant.Id, UpdatedAt = T0, IsSynced = false, DeletedAt = T0.AddHours(1) };
+        ctx.LocalWaterings.Items.Add(watering);
+        ctx.CloudWaterings.Items.Add(new Watering { Id = watering.Id, PlantId = plant.Id, UpdatedAt = T0 });
+
+        await ctx.Service.SyncAsync();
+
+        var pushed = Assert.Single(ctx.CloudWaterings.Pushed);
+        Assert.NotNull(pushed.DeletedAt);
+        Assert.True(watering.IsSynced);
+    }
+
+    [Fact]
+    public async Task A_deletion_received_from_the_cloud_recalculates_the_last_watering_of_the_plant()
+    {
+        var ctx = new Context();
+        var older = new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc);
+        var newer = new DateTime(2026, 11, 20, 8, 0, 0, DateTimeKind.Utc);
+        var plant = new Plant { Name = "A", UpdatedAt = T0, IsSynced = true, LastWatered = newer };
+        ctx.LocalPlants.Plants.Add(plant);
+        ctx.CloudPlants.Items.Add(new Plant { Id = plant.Id, Name = "A", UpdatedAt = T0, IsSynced = true, LastWatered = newer });
+        var keep = new Watering { PlantId = plant.Id, Date = older, UpdatedAt = T0, IsSynced = true };
+        var removed = new Watering { PlantId = plant.Id, Date = newer, UpdatedAt = T0, IsSynced = true };
+        ctx.LocalWaterings.Items.AddRange([keep, removed]);
+        // Un autre appareil a supprimé l'arrosage le plus récent.
+        ctx.CloudWaterings.Items.Add(new Watering
+        {
+            Id = removed.Id, PlantId = plant.Id, Date = newer, UpdatedAt = T0.AddHours(1), DeletedAt = T0.AddHours(1)
+        });
+
+        var result = await ctx.Service.SyncAsync();
+
+        Assert.True(result.LocalDataChanged);
+        var stored = Assert.Single(ctx.LocalPlants.Plants);
+        Assert.Equal(older, stored.LastWatered);
+        Assert.False(stored.IsSynced, "la date corrigée doit repartir vers le cloud");
+        Assert.NotNull(ctx.LocalWaterings.Items.Single(entry => entry.Id == removed.Id).DeletedAt);
+    }
+
+    [Fact]
+    public async Task A_deletion_that_does_not_change_the_last_watering_leaves_the_plant_untouched()
+    {
+        var ctx = new Context();
+        var older = new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc);
+        var newer = new DateTime(2026, 11, 20, 8, 0, 0, DateTimeKind.Utc);
+        var plant = new Plant { Name = "A", UpdatedAt = T0, IsSynced = true, LastWatered = newer };
+        ctx.LocalPlants.Plants.Add(plant);
+        ctx.CloudPlants.Items.Add(new Plant { Id = plant.Id, Name = "A", UpdatedAt = T0, IsSynced = true, LastWatered = newer });
+        var keep = new Watering { PlantId = plant.Id, Date = newer, UpdatedAt = T0, IsSynced = true };
+        var removed = new Watering { PlantId = plant.Id, Date = older, UpdatedAt = T0, IsSynced = true };
+        ctx.LocalWaterings.Items.AddRange([keep, removed]);
+        ctx.CloudWaterings.Items.Add(new Watering
+        {
+            Id = removed.Id, PlantId = plant.Id, Date = older, UpdatedAt = T0.AddHours(1), DeletedAt = T0.AddHours(1)
+        });
+
+        await ctx.Service.SyncAsync();
+
+        Assert.Equal(newer, plant.LastWatered);
+        Assert.True(plant.IsSynced, "aucune modification inutile : pas d'aller-retour entre appareils");
+    }
+
+    [Fact]
+    public async Task A_deletion_received_for_the_last_remaining_watering_clears_the_last_watering()
+    {
+        var ctx = new Context();
+        var date = new DateTime(2026, 11, 20, 8, 0, 0, DateTimeKind.Utc);
+        var plant = new Plant { Name = "A", UpdatedAt = T0, IsSynced = true, LastWatered = date };
+        ctx.LocalPlants.Plants.Add(plant);
+        ctx.CloudPlants.Items.Add(new Plant { Id = plant.Id, Name = "A", UpdatedAt = T0, IsSynced = true, LastWatered = date });
+        var only = new Watering { PlantId = plant.Id, Date = date, UpdatedAt = T0, IsSynced = true };
+        ctx.LocalWaterings.Items.Add(only);
+        ctx.CloudWaterings.Items.Add(new Watering
+        {
+            Id = only.Id, PlantId = plant.Id, Date = date, UpdatedAt = T0.AddHours(1), DeletedAt = T0.AddHours(1)
+        });
+
+        await ctx.Service.SyncAsync();
+
+        Assert.Null(plant.LastWatered);
     }
 }

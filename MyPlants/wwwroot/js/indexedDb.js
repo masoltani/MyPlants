@@ -233,9 +233,33 @@ window.myPlantsIndexedDb = (function () {
                 transaction.objectStore(WATERINGS).index("plantId").getAll(id));
 
             // Les arrosages d'avant les profils n'ont pas de profileId : ils sont "guest".
+            // Les arrosages supprimés (suppression logique) ne sont plus affichés ni comptés.
             return history
-                .filter(watering => (watering.profileId ?? GUEST) === profileId)
+                .filter(watering => (watering.profileId ?? GUEST) === profileId && !watering.deletedAt)
                 .sort((a, b) => new Date(b.date) - new Date(a.date));
+        });
+    }
+
+    // Suppression logique : l'arrosage reste en base, marqué supprimé et « à envoyer »,
+    // pour que la suppression parte au cloud puis aux autres appareils à la prochaine synchronisation.
+    async function deleteWatering(id, profileId) {
+        await inTransaction(WATERINGS, "readwrite", async transaction => {
+            const store = transaction.objectStore(WATERINGS);
+            const watering = await promisify(store.get(id.toString()));
+
+            if (!watering || (watering.profileId ?? GUEST) !== profileId || watering.deletedAt) {
+                return;
+            }
+
+            const timestamp = now();
+
+            await promisify(store.put({
+                ...watering,
+                profileId,
+                updatedAt: timestamp,
+                deletedAt: timestamp,
+                isSynced: false
+            }));
         });
     }
 
@@ -445,6 +469,7 @@ window.myPlantsIndexedDb = (function () {
         delete: remove,
         addWatering,
         getWateringHistory,
+        deleteWatering,
         hasGuestPlants,
         importGuestPlants,
         getUnsynced,

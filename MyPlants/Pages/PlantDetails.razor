@@ -199,13 +199,23 @@ else
                                                     }
                                                 </div>
 
-                                                @* Un arrosage saisi à une date passée n'a pas d'heure : on n'affiche pas "00:00". *@
-                                                @if (HasTime(wateringEntry.Date))
-                                                {
-                                                    <span class="text-muted small">
-                                                        @wateringEntry.Date.ToShortTimeString()
-                                                    </span>
-                                                }
+                                                <div class="d-flex align-items-center">
+                                                    @* Un arrosage saisi à une date passée n'a pas d'heure : on n'affiche pas "00:00". *@
+                                                    @if (HasTime(wateringEntry.Date))
+                                                    {
+                                                        <span class="text-muted small">
+                                                            @wateringEntry.Date.ToShortTimeString()
+                                                        </span>
+                                                    }
+
+                                                    <button type="button"
+                                                            class="btn btn-sm btn-outline-danger ms-2"
+                                                            title="@SharedResource.PlantDetails_WateringDelete_Button"
+                                                            aria-label="@SharedResource.PlantDetails_WateringDelete_Button"
+                                                            @onclick="() => OpenWateringDeleteDialog(wateringEntry)">
+                                                        <span aria-hidden="true">&times;</span>
+                                                    </button>
+                                                </div>
 
                                             </div>
                                         }
@@ -347,6 +357,47 @@ else
             </div>
         </div>
     }
+
+    @if (wateringToDelete is not null && plant is not null)
+    {
+        <div class="watering-modal-backdrop">
+            <div class="watering-modal"
+                 role="alertdialog"
+                 aria-modal="true"
+                 aria-labelledby="watering-delete-modal-title"
+                 aria-describedby="watering-delete-modal-message">
+
+                <h2 id="watering-delete-modal-title" class="h5 mb-3">
+                    @SharedResource.PlantDetails_WateringDelete_Title
+                </h2>
+
+                <p id="watering-delete-modal-message" class="mb-0">
+                    @(string.Format(SharedResource.PlantDetails_WateringDelete_Message, wateringToDelete.Date.ToShortDateString()))
+                </p>
+
+                <div class="d-flex justify-content-end gap-2 mt-4">
+                    <button type="button"
+                            class="btn btn-outline-secondary"
+                            @onclick="CancelWateringDeleteDialog"
+                            disabled="@deletingWatering">
+                        @SharedResource.Plants_Cancel
+                    </button>
+
+                    <button type="button"
+                            class="btn btn-danger"
+                            @onclick="ConfirmWateringDelete"
+                            disabled="@deletingWatering">
+                        @if (deletingWatering)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2"
+                                  aria-hidden="true"></span>
+                        }
+                        @SharedResource.PlantDetails_Button_Delete
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
 }
 
 @code {
@@ -369,6 +420,10 @@ else
     private bool savingWatering;
 
     private bool showDeleteDialog;
+
+    private Watering? wateringToDelete;
+
+    private bool deletingWatering;
 
     private bool deleting;
 
@@ -420,6 +475,36 @@ else
         finally
         {
             watering = false;
+        }
+    }
+
+    private void OpenWateringDeleteDialog(Watering entry) => wateringToDelete = entry;
+
+    private void CancelWateringDeleteDialog()
+    {
+        if (!deletingWatering)
+            wateringToDelete = null;
+    }
+
+    private async Task ConfirmWateringDelete()
+    {
+        if (plant is null || wateringToDelete is null || deletingWatering)
+            return;
+
+        deletingWatering = true;
+
+        try
+        {
+            await PlantService.DeleteWateringAsync(plant.Id, wateringToDelete.Id);
+
+            wateringToDelete = null;
+
+            // Recharge la fiche : l'historique et la date du dernier arrosage ont changé.
+            await LoadPlant(showLoader: false);
+        }
+        finally
+        {
+            deletingWatering = false;
         }
     }
 

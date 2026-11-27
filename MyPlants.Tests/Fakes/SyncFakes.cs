@@ -105,7 +105,16 @@ public sealed class FakeCloudWaterings : ISupabaseWateringRepository
 /// <summary>Arrosages locaux en mémoire (IndexedDB simulé).</summary>
 public sealed class FakeLocalWateringRepository : ILocalWateringRepository
 {
-    public List<Watering> Items { get; } = [];
+    /// <summary>
+    /// « shared » : liste partagée avec FakePlantRepository.Waterings, comme IndexedDB où le dépôt des plantes et
+    /// celui des arrosages lisent le même magasin.
+    /// </summary>
+    public FakeLocalWateringRepository(List<Watering>? shared = null)
+    {
+        Items = shared ?? [];
+    }
+
+    public List<Watering> Items { get; }
 
     public Task<IReadOnlyList<Watering>> GetAllAsync() => Task.FromResult<IReadOnlyList<Watering>>(Items.ToList());
 

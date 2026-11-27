@@ -24,7 +24,9 @@ function toRow(watering, userId) {
         user_id: userId,
         plant_id: watering.plantId,
         date: toIsoOrNull(watering.date),
-        note: watering.note ?? null
+        note: watering.note ?? null,
+        // Suppression logique : null pour un arrosage actif, l'instant de la suppression sinon.
+        deleted_at: toIsoOrNull(watering.deletedAt)
     };
 }
 
@@ -39,8 +41,7 @@ export async function getAll(since) {
     for (let from = 0; ; from += PAGE_SIZE) {
         let query = supabase
             .from("waterings")
-            .select("id, plant_id, date, note, updated_at")
-            .is("deleted_at", null);
+            .select("id, plant_id, date, note, updated_at, deleted_at");
 
         if (since) {
             query = query.gt("updated_at", since);
@@ -63,6 +64,8 @@ export async function getAll(since) {
         date: row.date,
         note: row.note,
         updatedAt: row.updated_at,
+        // Les arrosages supprimés sont renvoyés : c'est ainsi que les autres appareils apprennent la suppression.
+        deletedAt: row.deleted_at,
         isSynced: true
     }));
 }

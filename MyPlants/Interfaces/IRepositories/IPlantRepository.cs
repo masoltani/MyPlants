@@ -14,6 +14,9 @@ public interface IPlantRepository
     Task UpsertFromCloudAsync(Plant plant, DateTime? expectedLocalUpdatedAt = null);
     Task<IReadOnlyList<Watering>> GetWateringHistoryAsync(Guid plantId);
     Task AddWateringAsync(Watering watering);
+
+    /// <summary>Suppression logique d'un arrosage (il reste en base, marqué supprimé et « à envoyer »).</summary>
+    Task DeleteWateringAsync(Guid wateringId);
     Task<int> ImportGuestPlantsAsync(string targetProfileId);
     Task<bool> HasGuestPlantsAsync();
 }

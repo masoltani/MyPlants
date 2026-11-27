@@ -1,0 +1,31 @@
+diff --git a/MyPlants/MyPlants.csproj b/MyPlants/MyPlants.csproj
+index 4a38c74..542e6e7 100644
+--- a/MyPlants/MyPlants.csproj
++++ b/MyPlants/MyPlants.csproj
+@@ -12,3 +12,3 @@
+   <PropertyGroup>
+-    <ApplicationVersion>0.22.3</ApplicationVersion>
++    <ApplicationVersion>0.23.0</ApplicationVersion>
+     <AssemblyVersion>$(ApplicationVersion)</AssemblyVersion>
+diff --git a/MyPlants/wwwroot/data/changelog.json b/MyPlants/wwwroot/data/changelog.json
+index bda92df..bc68baa 100644
+--- a/MyPlants/wwwroot/data/changelog.json
++++ b/MyPlants/wwwroot/data/changelog.json
+@@ -1,2 +1,17 @@
+ [
++  {
++    "version": "0.23.0",
++    "date": "2026-11-27",
++    "changes": {
++      "fr": [
++        "Historique d'arrosage : suppression d'un arrosage (avec confirmation, même hors ligne) et recalcul automatique de la date du dernier arrosage, y compris après une synchronisation"
++      ],
++      "en": [
++        "Watering history: delete a watering (with confirmation, works offline); the last watering date is recalculated automatically, including after a sync"
++      ],
++      "ar": [
++        "سجل الري: حذف عملية ري (مع تأكيد، ويعمل دون اتصال) وإعادة حساب تاريخ آخر ري تلقائياً، بما في ذلك بعد المزامنة"
++      ]
++    }
++  },
+   {

@@ -255,6 +255,15 @@
   <data name="PlantDetails_Delete_Message" xml:space="preserve">
     <value>« {0} » et son historique d'arrosage seront supprimés. Cette action est irréversible.</value>
   </data>
+  <data name="PlantDetails_WateringDelete_Button" xml:space="preserve">
+    <value>Supprimer cet arrosage</value>
+  </data>
+  <data name="PlantDetails_WateringDelete_Title" xml:space="preserve">
+    <value>Supprimer cet arrosage ?</value>
+  </data>
+  <data name="PlantDetails_WateringDelete_Message" xml:space="preserve">
+    <value>L'arrosage du {0} sera retiré de l'historique et la date du dernier arrosage sera recalculée.</value>
+  </data>
   <data name="PlantDetails_Button_Back" xml:space="preserve">
     <value>Retour</value>
   </data>

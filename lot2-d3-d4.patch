@@ -1,0 +1,1228 @@
+diff --git a/MyPlants.Tests/Businesses/WateringHistoryTests.cs b/MyPlants.Tests/Businesses/WateringHistoryTests.cs
+new file mode 100644
+index 0000000..1411b5b
+--- /dev/null
++++ b/MyPlants.Tests/Businesses/WateringHistoryTests.cs
+@@ -0,0 +1,80 @@
++using MyPlants.Businesses;
++using MyPlants.Models;
++
++namespace MyPlants.Tests.Businesses;
++
++public class WateringHistoryTests
++{
++    private static readonly DateTime D1 = new(2026, 11, 10, 8, 0, 0, DateTimeKind.Local);
++    private static readonly DateTime D2 = new(2026, 11, 20, 8, 0, 0, DateTimeKind.Local);
++
++    [Fact]
++    public void LatestDate_is_null_without_any_watering()
++    {
++        Assert.Null(WateringHistory.LatestDate([]));
++    }
++
++    [Fact]
++    public void LatestDate_is_the_most_recent_watering_whatever_the_order()
++    {
++        var waterings = new[] { new Watering { Date = D2 }, new Watering { Date = D1 } };
++
++        Assert.Equal(D2, WateringHistory.LatestDate(waterings));
++    }
++
++    [Fact]
++    public void LatestDate_ignores_deleted_waterings()
++    {
++        var waterings = new[]
++        {
++            new Watering { Date = D1 },
++            new Watering { Date = D2, DeletedAt = DateTime.UtcNow }
++        };
++
++        Assert.Equal(D1, WateringHistory.LatestDate(waterings));
++    }
++
++    [Fact]
++    public void LatestDate_is_null_when_every_watering_is_deleted()
++    {
++        Assert.Null(WateringHistory.LatestDate([new Watering { Date = D1, DeletedAt = DateTime.UtcNow }]));
++    }
++
++    [Fact]
++    public void PlantBusiness_exposes_the_same_calculation()
++    {
++        var business = new PlantBusiness();
++
++        Assert.Equal(D2, business.GetLastWateringDate([new Watering { Date = D1 }, new Watering { Date = D2 }]));
++    }
++
++    [Theory]
++    [InlineData(true, true, true)]
++    [InlineData(true, false, false)]
++    [InlineData(false, true, false)]
++    public void IsSameInstant_handles_missing_values(bool firstSet, bool secondSet, bool expected)
++    {
++        DateTime? first = firstSet ? D1 : null;
++        DateTime? second = secondSet ? D1 : null;
++
++        Assert.Equal(expected, WateringHistory.IsSameInstant(first, second));
++    }
++
++    [Fact]
++    public void IsSameInstant_is_true_for_the_same_instant_in_two_time_zones()
++    {
++        Assert.True(WateringHistory.IsSameInstant(D1, D1.ToUniversalTime()));
++    }
++
++    [Fact]
++    public void IsSameInstant_is_false_for_different_days()
++    {
++        Assert.False(WateringHistory.IsSameInstant(D1, D2));
++    }
++
++    [Fact]
++    public void Two_missing_values_are_the_same()
++    {
++        Assert.True(WateringHistory.IsSameInstant(null, null));
++    }
++}
+diff --git a/MyPlants.Tests/Businesses/WateringSyncPlannerDeletionTests.cs b/MyPlants.Tests/Businesses/WateringSyncPlannerDeletionTests.cs
+new file mode 100644
+index 0000000..13d934f
+--- /dev/null
++++ b/MyPlants.Tests/Businesses/WateringSyncPlannerDeletionTests.cs
+@@ -0,0 +1,113 @@
++using MyPlants.Businesses;
++using MyPlants.Models;
++
++namespace MyPlants.Tests.Businesses;
++
++// D3 : un arrosage supprimé (DeletedAt renseigné) se propage dans les deux sens ; la suppression l'emporte toujours.
++public class WateringSyncPlannerDeletionTests
++{
++    private static readonly DateTime Deleted = new(2026, 11, 25, 10, 0, 0, DateTimeKind.Utc);
++
++    private static HashSet<Guid> Plants(Guid plantId) => [plantId];
++
++    [Fact]
++    public void A_watering_deleted_here_and_still_active_in_the_cloud_is_pushed()
++    {
++        var plantId = Guid.NewGuid();
++        var local = new Watering { PlantId = plantId, IsSynced = false, DeletedAt = Deleted };
++        var cloud = new Watering { Id = local.Id, PlantId = plantId, IsSynced = true };
++
++        var plan = WateringSyncPlanner.Plan([local], [cloud], Plants(plantId));
++
++        Assert.Same(local, Assert.Single(plan.ToPush));
++        Assert.Empty(plan.ToPull);
++        Assert.Empty(plan.ToMarkSynced);
++    }
++
++    [Fact]
++    public void A_watering_deleted_before_it_was_ever_sent_is_simply_marked_synced()
++    {
++        var plantId = Guid.NewGuid();
++        var local = new Watering { PlantId = plantId, IsSynced = false, DeletedAt = Deleted };
++
++        var plan = WateringSyncPlanner.Plan([local], [], Plants(plantId));
++
++        Assert.Empty(plan.ToPush);
++        Assert.Same(local, Assert.Single(plan.ToMarkSynced));
++    }
++
++    [Fact]
++    public void A_watering_deleted_on_both_sides_is_marked_synced_and_not_pushed()
++    {
++        var plantId = Guid.NewGuid();
++        var local = new Watering { PlantId = plantId, IsSynced = false, DeletedAt = Deleted };
++        var cloud = new Watering { Id = local.Id, PlantId = plantId, DeletedAt = Deleted };
++
++        var plan = WateringSyncPlanner.Plan([local], [cloud], Plants(plantId));
++
++        Assert.Empty(plan.ToPush);
++        Assert.Empty(plan.ToPull);
++        Assert.Same(local, Assert.Single(plan.ToMarkSynced));
++    }
++
++    [Fact]
++    public void A_deletion_made_in_the_cloud_is_pulled_over_a_synced_active_watering()
++    {
++        var plantId = Guid.NewGuid();
++        var local = new Watering { PlantId = plantId, IsSynced = true };
++        var cloud = new Watering { Id = local.Id, PlantId = plantId, DeletedAt = Deleted };
++
++        var plan = WateringSyncPlanner.Plan([local], [cloud], Plants(plantId));
++
++        Assert.Same(cloud, Assert.Single(plan.ToPull));
++        Assert.Empty(plan.ToPush);
++    }
++
++    [Fact]
++    public void A_cloud_deletion_wins_over_a_local_watering_that_was_never_marked_synced()
++    {
++        var plantId = Guid.NewGuid();
++        var local = new Watering { PlantId = plantId, IsSynced = false };
++        var cloud = new Watering { Id = local.Id, PlantId = plantId, DeletedAt = Deleted };
++
++        var plan = WateringSyncPlanner.Plan([local], [cloud], Plants(plantId));
++
++        Assert.Same(cloud, Assert.Single(plan.ToPull));
++        Assert.Empty(plan.ToPush);
++        Assert.Empty(plan.ToMarkSynced);
++    }
++
++    [Fact]
++    public void A_deleted_cloud_watering_unknown_here_is_not_pulled()
++    {
++        var plantId = Guid.NewGuid();
++        var cloud = new Watering { PlantId = plantId, DeletedAt = Deleted };
++
++        var plan = WateringSyncPlanner.Plan([], [cloud], Plants(plantId));
++
++        Assert.Empty(plan.ToPull);
++    }
++
++    [Fact]
++    public void An_active_cloud_watering_unknown_here_is_still_pulled()
++    {
++        var plantId = Guid.NewGuid();
++        var cloud = new Watering { PlantId = plantId };
++
++        var plan = WateringSyncPlanner.Plan([], [cloud], Plants(plantId));
++
++        Assert.Same(cloud, Assert.Single(plan.ToPull));
++    }
++
++    [Fact]
++    public void An_already_deleted_local_watering_is_not_pulled_again()
++    {
++        var plantId = Guid.NewGuid();
++        var local = new Watering { PlantId = plantId, IsSynced = true, DeletedAt = Deleted };
++        var cloud = new Watering { Id = local.Id, PlantId = plantId, DeletedAt = Deleted };
++
++        var plan = WateringSyncPlanner.Plan([local], [cloud], Plants(plantId));
++
++        Assert.Empty(plan.ToPull);
++    }
++}
+diff --git a/MyPlants.Tests/Fakes/FakePlantRepository.cs b/MyPlants.Tests/Fakes/FakePlantRepository.cs
+index 4f3c7ae..f4a81e9 100644
+--- a/MyPlants.Tests/Fakes/FakePlantRepository.cs
++++ b/MyPlants.Tests/Fakes/FakePlantRepository.cs
+@@ -103,8 +103,24 @@ public sealed class FakePlantRepository : IPlantRepository
+         return Task.CompletedTask;
+     }
+ 
++    // Comme indexedDb.js : les arrosages supprimés (suppression logique) ne sont plus renvoyés.
+     public Task<IReadOnlyList<Watering>> GetWateringHistoryAsync(Guid plantId) =>
+-        Task.FromResult<IReadOnlyList<Watering>>(Waterings.Where(watering => watering.PlantId == plantId).ToList());
++        Task.FromResult<IReadOnlyList<Watering>>(
++            Waterings.Where(watering => watering.PlantId == plantId && watering.DeletedAt is null).ToList());
++
++    public Task DeleteWateringAsync(Guid wateringId)
++    {
++        var watering = Waterings.FirstOrDefault(entry => entry.Id == wateringId);
++
++        if (watering is not null && watering.DeletedAt is null)
++        {
++            watering.DeletedAt = DateTime.UtcNow;
++            watering.UpdatedAt = DateTime.UtcNow;
++            watering.IsSynced = false;
++        }
++
++        return Task.CompletedTask;
++    }
+ 
+     public Task AddWateringAsync(Watering watering)
+     {
+diff --git a/MyPlants.Tests/Fakes/SyncFakes.cs b/MyPlants.Tests/Fakes/SyncFakes.cs
+index d08ae95..0956bf3 100644
+--- a/MyPlants.Tests/Fakes/SyncFakes.cs
++++ b/MyPlants.Tests/Fakes/SyncFakes.cs
+@@ -105,7 +105,16 @@ public sealed class FakeCloudWaterings : ISupabaseWateringRepository
+ /// <summary>Arrosages locaux en mémoire (IndexedDB simulé).</summary>
+ public sealed class FakeLocalWateringRepository : ILocalWateringRepository
+ {
+-    public List<Watering> Items { get; } = [];
++    /// <summary>
++    /// « shared » : liste partagée avec FakePlantRepository.Waterings, comme IndexedDB où le dépôt des plantes et
++    /// celui des arrosages lisent le même magasin.
++    /// </summary>
++    public FakeLocalWateringRepository(List<Watering>? shared = null)
++    {
++        Items = shared ?? [];
++    }
++
++    public List<Watering> Items { get; }
+ 
+     public Task<IReadOnlyList<Watering>> GetAllAsync() => Task.FromResult<IReadOnlyList<Watering>>(Items.ToList());
+ 
+diff --git a/MyPlants.Tests/Services/PlantServiceWateringDeletionTests.cs b/MyPlants.Tests/Services/PlantServiceWateringDeletionTests.cs
+new file mode 100644
+index 0000000..51215de
+--- /dev/null
++++ b/MyPlants.Tests/Services/PlantServiceWateringDeletionTests.cs
+@@ -0,0 +1,112 @@
++using MyPlants.Businesses;
++using MyPlants.Models;
++using MyPlants.Services;
++using MyPlants.Tests.Fakes;
++
++namespace MyPlants.Tests.Services;
++
++// D3 et D4 : supprimer un arrosage, et recalculer le dernier arrosage d'après l'historique restant.
++public class PlantServiceWateringDeletionTests
++{
++    private static readonly DateTime Older = new(2026, 11, 10, 8, 0, 0, DateTimeKind.Local);
++    private static readonly DateTime Newer = new(2026, 11, 20, 8, 0, 0, DateTimeKind.Local);
++
++    private static (PlantService Service, FakePlantRepository Repository, CountingDueCountRefresher Refresher) Create()
++    {
++        var repository = new FakePlantRepository();
++        var refresher = new CountingDueCountRefresher();
++        var session = new StubUserSession { IsLoggedIn = false, ProfileId = "guest" };
++
++        return (new PlantService(repository, new PlantBusiness(), session, refresher), repository, refresher);
++    }
++
++    private static (Plant Plant, Watering Older, Watering Newer) PlantWithTwoWaterings(FakePlantRepository repository)
++    {
++        var plant = new Plant { Name = "Monstera", LastWatered = Newer, WateringInterval = 7, IsSynced = true };
++        repository.Plants.Add(plant);
++        var older = new Watering { PlantId = plant.Id, Date = Older };
++        var newer = new Watering { PlantId = plant.Id, Date = Newer };
++        repository.Waterings.AddRange([older, newer]);
++
++        return (plant, older, newer);
++    }
++
++    [Fact]
++    public async Task Deleting_the_latest_watering_moves_the_last_watering_back_to_the_previous_one()
++    {
++        var (service, repository, refresher) = Create();
++        var (plant, older, newer) = PlantWithTwoWaterings(repository);
++
++        Assert.True(await service.DeleteWateringAsync(plant.Id, newer.Id));
++
++        Assert.Equal(Older, plant.LastWatered);
++        Assert.NotNull(newer.DeletedAt);
++        Assert.Null(older.DeletedAt);
++        Assert.False(plant.IsSynced, "la date corrigée doit repartir vers le cloud");
++        Assert.Equal(1, refresher.Requests);
++    }
++
++    [Fact]
++    public async Task Deleting_an_older_watering_does_not_touch_the_plant()
++    {
++        var (service, repository, _) = Create();
++        var (plant, older, _) = PlantWithTwoWaterings(repository);
++        plant.IsSynced = true;
++
++        await service.DeleteWateringAsync(plant.Id, older.Id);
++
++        Assert.Equal(Newer, plant.LastWatered);
++        Assert.True(plant.IsSynced);
++    }
++
++    [Fact]
++    public async Task Deleting_the_only_watering_clears_the_last_watering()
++    {
++        var (service, repository, _) = Create();
++        var plant = new Plant { Name = "Ficus", LastWatered = Newer };
++        repository.Plants.Add(plant);
++        var only = new Watering { PlantId = plant.Id, Date = Newer };
++        repository.Waterings.Add(only);
++
++        await service.DeleteWateringAsync(plant.Id, only.Id);
++
++        Assert.Null(plant.LastWatered);
++    }
++
++    [Fact]
++    public async Task A_deleted_watering_disappears_from_the_history()
++    {
++        var (service, repository, _) = Create();
++        var (plant, _, newer) = PlantWithTwoWaterings(repository);
++
++        await service.DeleteWateringAsync(plant.Id, newer.Id);
++
++        var history = await service.GetWateringHistoryAsync(plant.Id);
++        Assert.Equal(Older, Assert.Single(history).Date);
++    }
++
++    [Fact]
++    public async Task Deleting_for_an_unknown_plant_changes_nothing()
++    {
++        var (service, repository, refresher) = Create();
++        var watering = new Watering { PlantId = Guid.NewGuid(), Date = Newer };
++        repository.Waterings.Add(watering);
++
++        Assert.False(await service.DeleteWateringAsync(Guid.NewGuid(), watering.Id));
++
++        Assert.Null(watering.DeletedAt);
++        Assert.Equal(0, refresher.Requests);
++    }
++
++    [Fact]
++    public async Task Watering_again_after_a_deletion_gives_a_fresh_last_watering()
++    {
++        var (service, repository, _) = Create();
++        var (plant, _, newer) = PlantWithTwoWaterings(repository);
++        await service.DeleteWateringAsync(plant.Id, newer.Id);
++
++        await service.WaterPlantAsync(plant.Id, Newer.AddDays(3));
++
++        Assert.Equal(Newer.AddDays(3), plant.LastWatered);
++    }
++}
+diff --git a/MyPlants.Tests/Services/PlantSyncServiceTests.cs b/MyPlants.Tests/Services/PlantSyncServiceTests.cs
+index 4d2da49..9d3aa7a 100644
+--- a/MyPlants.Tests/Services/PlantSyncServiceTests.cs
++++ b/MyPlants.Tests/Services/PlantSyncServiceTests.cs
+@@ -11,7 +11,7 @@ public class PlantSyncServiceTests
+     private sealed class Context
+     {
+         public FakePlantRepository LocalPlants { get; } = new();
+-        public FakeLocalWateringRepository LocalWaterings { get; } = new();
++        public FakeLocalWateringRepository LocalWaterings { get; }
+         public FakeCloudPlants CloudPlants { get; } = new();
+         public FakeCloudWaterings CloudWaterings { get; } = new();
+         public StubUserSession Session { get; } = new() { IsLoggedIn = true, UserId = "user-1", ProfileId = "account:user-1" };
+@@ -24,6 +24,7 @@ public class PlantSyncServiceTests
+ 
+         public Context()
+         {
++            LocalWaterings = new FakeLocalWateringRepository(LocalPlants.Waterings);
+             Cursors = new SyncCursorStore(Preferences, Session);
+             Status = new SyncStatusService(Preferences, Session, LocalPlants, LocalWaterings);
+             Service = new PlantSyncService(
+@@ -277,4 +278,94 @@ public class PlantSyncServiceTests
+         Assert.Equal(2, ctx.Lock.Acquired);
+         Assert.Equal(2, ctx.Lock.Released);
+     }
++
++    // ---------------------------------------------------------------- suppression d'arrosages (D3, D4)
++
++    [Fact]
++    public async Task A_watering_deleted_locally_is_pushed_as_a_deletion_and_marked_synced()
++    {
++        var ctx = new Context();
++        var plant = PlantAt("A", T0, synced: true);
++        ctx.LocalPlants.Plants.Add(plant);
++        ctx.CloudPlants.Items.Add(new Plant { Id = plant.Id, Name = "A", UpdatedAt = T0, IsSynced = true });
++        var watering = new Watering { PlantId = plant.Id, UpdatedAt = T0, IsSynced = false, DeletedAt = T0.AddHours(1) };
++        ctx.LocalWaterings.Items.Add(watering);
++        ctx.CloudWaterings.Items.Add(new Watering { Id = watering.Id, PlantId = plant.Id, UpdatedAt = T0 });
++
++        await ctx.Service.SyncAsync();
++
++        var pushed = Assert.Single(ctx.CloudWaterings.Pushed);
++        Assert.NotNull(pushed.DeletedAt);
++        Assert.True(watering.IsSynced);
++    }
++
++    [Fact]
++    public async Task A_deletion_received_from_the_cloud_recalculates_the_last_watering_of_the_plant()
++    {
++        var ctx = new Context();
++        var older = new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc);
++        var newer = new DateTime(2026, 11, 20, 8, 0, 0, DateTimeKind.Utc);
++        var plant = new Plant { Name = "A", UpdatedAt = T0, IsSynced = true, LastWatered = newer };
++        ctx.LocalPlants.Plants.Add(plant);
++        ctx.CloudPlants.Items.Add(new Plant { Id = plant.Id, Name = "A", UpdatedAt = T0, IsSynced = true, LastWatered = newer });
++        var keep = new Watering { PlantId = plant.Id, Date = older, UpdatedAt = T0, IsSynced = true };
++        var removed = new Watering { PlantId = plant.Id, Date = newer, UpdatedAt = T0, IsSynced = true };
++        ctx.LocalWaterings.Items.AddRange([keep, removed]);
++        // Un autre appareil a supprimé l'arrosage le plus récent.
++        ctx.CloudWaterings.Items.Add(new Watering
++        {
++            Id = removed.Id, PlantId = plant.Id, Date = newer, UpdatedAt = T0.AddHours(1), DeletedAt = T0.AddHours(1)
++        });
++
++        var result = await ctx.Service.SyncAsync();
++
++        Assert.True(result.LocalDataChanged);
++        var stored = Assert.Single(ctx.LocalPlants.Plants);
++        Assert.Equal(older, stored.LastWatered);
++        Assert.False(stored.IsSynced, "la date corrigée doit repartir vers le cloud");
++        Assert.NotNull(ctx.LocalWaterings.Items.Single(entry => entry.Id == removed.Id).DeletedAt);
++    }
++
++    [Fact]
++    public async Task A_deletion_that_does_not_change_the_last_watering_leaves_the_plant_untouched()
++    {
++        var ctx = new Context();
++        var older = new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc);
++        var newer = new DateTime(2026, 11, 20, 8, 0, 0, DateTimeKind.Utc);
++        var plant = new Plant { Name = "A", UpdatedAt = T0, IsSynced = true, LastWatered = newer };
++        ctx.LocalPlants.Plants.Add(plant);
++        ctx.CloudPlants.Items.Add(new Plant { Id = plant.Id, Name = "A", UpdatedAt = T0, IsSynced = true, LastWatered = newer });
++        var keep = new Watering { PlantId = plant.Id, Date = newer, UpdatedAt = T0, IsSynced = true };
++        var removed = new Watering { PlantId = plant.Id, Date = older, UpdatedAt = T0, IsSynced = true };
++        ctx.LocalWaterings.Items.AddRange([keep, removed]);
++        ctx.CloudWaterings.Items.Add(new Watering
++        {
++            Id = removed.Id, PlantId = plant.Id, Date = older, UpdatedAt = T0.AddHours(1), DeletedAt = T0.AddHours(1)
++        });
++
++        await ctx.Service.SyncAsync();
++
++        Assert.Equal(newer, plant.LastWatered);
++        Assert.True(plant.IsSynced, "aucune modification inutile : pas d'aller-retour entre appareils");
++    }
++
++    [Fact]
++    public async Task A_deletion_received_for_the_last_remaining_watering_clears_the_last_watering()
++    {
++        var ctx = new Context();
++        var date = new DateTime(2026, 11, 20, 8, 0, 0, DateTimeKind.Utc);
++        var plant = new Plant { Name = "A", UpdatedAt = T0, IsSynced = true, LastWatered = date };
++        ctx.LocalPlants.Plants.Add(plant);
++        ctx.CloudPlants.Items.Add(new Plant { Id = plant.Id, Name = "A", UpdatedAt = T0, IsSynced = true, LastWatered = date });
++        var only = new Watering { PlantId = plant.Id, Date = date, UpdatedAt = T0, IsSynced = true };
++        ctx.LocalWaterings.Items.Add(only);
++        ctx.CloudWaterings.Items.Add(new Watering
++        {
++            Id = only.Id, PlantId = plant.Id, Date = date, UpdatedAt = T0.AddHours(1), DeletedAt = T0.AddHours(1)
++        });
++
++        await ctx.Service.SyncAsync();
++
++        Assert.Null(plant.LastWatered);
++    }
+ }
+diff --git a/MyPlants.Tests/js/supabaseWateringsDeletion.test.mjs b/MyPlants.Tests/js/supabaseWateringsDeletion.test.mjs
+new file mode 100644
+index 0000000..c7e9bc0
+--- /dev/null
++++ b/MyPlants.Tests/js/supabaseWateringsDeletion.test.mjs
+@@ -0,0 +1,71 @@
++// Tests de la suppression logique des arrosages dans MyPlants/wwwroot/js/supabaseWaterings.js (D3) :
++// les arrosages supprimés sont lus (c'est ainsi que les autres appareils apprennent la suppression)
++// et deleted_at est envoyé avec l'arrosage.
++
++import assert from "node:assert/strict";
++import { test } from "node:test";
++
++let rows = [];
++let lastUpsert;
++let selected;
++let filteredOnDeletedAt = false;
++
++function builder() {
++    const b = {};
++    b.select = columns => { selected = columns; return b; };
++    b.is = () => { filteredOnDeletedAt = true; return b; };
++    b.gt = () => b;
++    b.order = () => b;
++    b.range = () => b;
++    b.upsert = payload => { lastUpsert = payload; return b; };
++    b.then = (resolve, reject) => Promise.resolve({ data: rows, error: null, status: 200 }).then(resolve, reject);
++    return b;
++}
++
++globalThis.window = {
++    supabase: {
++        createClient: () => ({
++            auth: { getSession: async () => ({ data: { session: { user: { id: "u1" } } }, error: null }) },
++            from: () => builder()
++        })
++    }
++};
++
++const base = new URL("../../MyPlants/wwwroot/js/", import.meta.url);
++const client = await import(new URL("supabaseClient.js", base).href);
++const waterings = await import(new URL("supabaseWaterings.js", base).href);
++client.initialize("https://x.supabase.co", "key");
++
++test("getAll lit aussi les arrosages supprimés et expose deletedAt", async () => {
++    rows = [
++        { id: "a", plant_id: "p", date: "2026-11-01T08:00:00Z", note: null, updated_at: "2026-11-02T00:00:00Z", deleted_at: null },
++        { id: "b", plant_id: "p", date: "2026-11-03T08:00:00Z", note: null, updated_at: "2026-11-04T00:00:00Z", deleted_at: "2026-11-04T00:00:00Z" }
++    ];
++    filteredOnDeletedAt = false;
++
++    const result = await waterings.getAll();
++
++    assert.match(selected, /deleted_at/);
++    assert.equal(filteredOnDeletedAt, false, "les suppressions doivent être lues, pas filtrées");
++    assert.equal(result.length, 2);
++    assert.equal(result[0].deletedAt, null);
++    assert.equal(result[1].deletedAt, "2026-11-04T00:00:00Z");
++    assert.ok(result.every(entry => entry.isSynced === true));
++});
++
++test("upsertMany envoie deleted_at pour un arrosage supprimé et null pour un arrosage actif", async () => {
++    await waterings.upsertMany([
++        { id: "a", plantId: "p", date: "2026-11-01T08:00:00Z", note: null },
++        { id: "b", plantId: "p", date: "2026-11-03T08:00:00Z", note: null, deletedAt: "2026-11-04T10:00:00Z" }
++    ]);
++
++    assert.equal(lastUpsert.length, 2);
++    assert.equal(lastUpsert[0].deleted_at, null);
++    assert.equal(lastUpsert[1].deleted_at, "2026-11-04T10:00:00.000Z");
++});
++
++test("upsert d'un seul arrosage envoie aussi deleted_at", async () => {
++    await waterings.upsert({ id: "c", plantId: "p", date: "2026-11-05T08:00:00Z", deletedAt: "2026-11-06T10:00:00Z" });
++
++    assert.equal(lastUpsert.deleted_at, "2026-11-06T10:00:00.000Z");
++});
+diff --git a/MyPlants/Businesses/PlantBusiness.cs b/MyPlants/Businesses/PlantBusiness.cs
+index 16366ea..49ef343 100644
+--- a/MyPlants/Businesses/PlantBusiness.cs
++++ b/MyPlants/Businesses/PlantBusiness.cs
+@@ -13,4 +13,6 @@ public class PlantBusiness : IPlantBusiness
+         if(plant.LastWatered is null || plant.LastWatered < date)
+             plant.LastWatered = date;
+     }
++
++    public DateTime? GetLastWateringDate(IEnumerable<Watering> waterings) => WateringHistory.LatestDate(waterings);
+ }
+diff --git a/MyPlants/Businesses/WateringHistory.cs b/MyPlants/Businesses/WateringHistory.cs
+new file mode 100644
+index 0000000..5f4f7d6
+--- /dev/null
++++ b/MyPlants/Businesses/WateringHistory.cs
+@@ -0,0 +1,43 @@
++using MyPlants.Models;
++
++namespace MyPlants.Businesses;
++
++/// <summary>
++/// Calculs sur l'historique d'arrosage d'une plante. Classe pure (aucun accès réseau ni stockage).
++/// </summary>
++public static class WateringHistory
++{
++    /// <summary>
++    /// Date du dernier arrosage : la plus récente parmi les arrosages non supprimés ; null s'il n'y en a plus.
++    /// </summary>
++    public static DateTime? LatestDate(IEnumerable<Watering> waterings)
++    {
++        ArgumentNullException.ThrowIfNull(waterings);
++
++        DateTime? latest = null;
++
++        foreach (var watering in waterings)
++        {
++            if (watering.DeletedAt is not null)
++                continue;
++
++            if (latest is null || watering.Date > latest)
++                latest = watering.Date;
++        }
++
++        return latest;
++    }
++
++    /// <summary>
++    /// Deux dates désignent-elles le même instant (à la seconde près) ? Évite de « corriger » une date qui n'a
++    /// pas changé quand elle arrive du cloud avec un fuseau différent, ce qui provoquerait des allers-retours
++    /// de synchronisation inutiles entre appareils.
++    /// </summary>
++    public static bool IsSameInstant(DateTime? first, DateTime? second)
++    {
++        if (first is null || second is null)
++            return first is null && second is null;
++
++        return Math.Abs((first.Value.ToUniversalTime() - second.Value.ToUniversalTime()).TotalSeconds) < 1;
++    }
++}
+diff --git a/MyPlants/Businesses/WateringSyncPlanner.cs b/MyPlants/Businesses/WateringSyncPlanner.cs
+index 54840ec..5239ef0 100644
+--- a/MyPlants/Businesses/WateringSyncPlanner.cs
++++ b/MyPlants/Businesses/WateringSyncPlanner.cs
+@@ -12,8 +12,9 @@ public sealed record WateringSyncPlan(
+ /// Décide quels arrosages envoyer au cloud et lesquels récupérer.
+ /// Classe pure (aucun accès réseau ni stockage), comme <see cref="PlantSyncPlanner"/>.
+ ///
+-/// Un arrosage n'est jamais modifié après sa création : il suffit de comparer
+-/// les identifiants, il n'y a aucun conflit à résoudre.
++/// Un arrosage n'est jamais modifié, sauf pour être supprimé (suppression logique : DeletedAt renseigné).
++/// Il suffit donc de comparer les identifiants et l'état « supprimé » : il n'y a aucun conflit à résoudre,
++/// car une suppression l'emporte toujours, d'où qu'elle vienne.
+ /// </summary>
+ public static class WateringSyncPlanner
+ {
+@@ -25,32 +26,56 @@ public static class WateringSyncPlanner
+         var local = localWaterings.ToList();
+         var cloud = cloudWaterings.ToList();
+ 
+-        var localIds = local.Select(watering => watering.Id).ToHashSet();
+-        var cloudIds = cloud.Select(watering => watering.Id).ToHashSet();
++        var localById = local.ToDictionary(watering => watering.Id);
++        var cloudById = cloud.ToDictionary(watering => watering.Id);
+ 
+         var toPush = new List<Watering>();
+         var toMarkSynced = new List<Watering>();
+ 
+         foreach (var watering in local.Where(watering => !watering.IsSynced))
+         {
+-            if (cloudIds.Contains(watering.Id))
++            if (!cloudById.TryGetValue(watering.Id, out var remote))
+             {
+-                // Déjà présent dans le cloud (envoi réussi mais non enregistré localement).
+-                toMarkSynced.Add(watering);
++                if (watering.DeletedAt is not null)
++                {
++                    // Supprimé avant d'avoir été envoyé : le cloud ne l'a jamais connu, rien à propager.
++                    toMarkSynced.Add(watering);
++                }
++                else if (cloudPlantIds.Contains(watering.PlantId))
++                {
++                    toPush.Add(watering);
++                }
++
++                // Sinon, la plante n'existe pas dans le cloud (par exemple, supprimée avant
++                // d'avoir été envoyée) : l'arrosage reste local, il serait refusé par le serveur.
++            }
++            else if (remote.DeletedAt is not null)
++            {
++                // Supprimé aussi dans le cloud : rien à envoyer. Si l'arrosage local est encore actif,
++                // la suppression du cloud l'emporte (voir « toPull » plus bas).
++                if (watering.DeletedAt is not null)
++                    toMarkSynced.Add(watering);
+             }
+-            else if (cloudPlantIds.Contains(watering.PlantId))
++            else if (watering.DeletedAt is not null)
+             {
++                // Supprimé ici, encore actif dans le cloud : propager la suppression.
+                 toPush.Add(watering);
+             }
+-
+-            // Sinon, la plante n'existe pas dans le cloud (par exemple, supprimée avant
+-            // d'avoir été envoyée) : l'arrosage reste local, il serait refusé par le serveur.
++            else
++            {
++                // Déjà présent dans le cloud (envoi réussi mais non enregistré localement).
++                toMarkSynced.Add(watering);
++            }
+         }
+ 
+         var toPull = cloud
+-            .Where(watering => !localIds.Contains(watering.Id))
++            .Where(remote => localById.TryGetValue(remote.Id, out var existing)
++                // Connu ici : on ne reprend que la suppression venue du cloud, sur un arrosage encore actif.
++                ? remote.DeletedAt is not null && existing.DeletedAt is null
++                // Inconnu ici : on récupère l'arrosage, sauf s'il est déjà supprimé (rien à afficher).
++                : remote.DeletedAt is null)
+             .ToList();
+ 
+         return new WateringSyncPlan(toPush, toPull, toMarkSynced);
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/MyPlants/Interfaces/IBusinesses/IPlantBusiness.cs b/MyPlants/Interfaces/IBusinesses/IPlantBusiness.cs
+index b57f810..61d23a2 100644
+--- a/MyPlants/Interfaces/IBusinesses/IPlantBusiness.cs
++++ b/MyPlants/Interfaces/IBusinesses/IPlantBusiness.cs
+@@ -5,4 +5,7 @@ namespace MyPlants.Interfaces.IBusinesses;
+ public interface IPlantBusiness
+ {
+     void SetLastWateringDate(Plant plant, DateTime date);
++
++    /// <summary>Date du dernier arrosage d'après l'historique (arrosages supprimés ignorés) ; null s'il n'y en a plus.</summary>
++    DateTime? GetLastWateringDate(IEnumerable<Watering> waterings);
+ }
+diff --git a/MyPlants/Interfaces/IRepositories/IPlantRepository.cs b/MyPlants/Interfaces/IRepositories/IPlantRepository.cs
+index 4d7736c..2638b4d 100644
+--- a/MyPlants/Interfaces/IRepositories/IPlantRepository.cs
++++ b/MyPlants/Interfaces/IRepositories/IPlantRepository.cs
+@@ -14,6 +14,9 @@ public interface IPlantRepository
+     Task UpsertFromCloudAsync(Plant plant, DateTime? expectedLocalUpdatedAt = null);
+     Task<IReadOnlyList<Watering>> GetWateringHistoryAsync(Guid plantId);
+     Task AddWateringAsync(Watering watering);
++
++    /// <summary>Suppression logique d'un arrosage (il reste en base, marqué supprimé et « à envoyer »).</summary>
++    Task DeleteWateringAsync(Guid wateringId);
+     Task<int> ImportGuestPlantsAsync(string targetProfileId);
+     Task<bool> HasGuestPlantsAsync();
+ }
+diff --git a/MyPlants/Interfaces/IServices/IPlantService.cs b/MyPlants/Interfaces/IServices/IPlantService.cs
+index 2cb717e..d13ed29 100644
+--- a/MyPlants/Interfaces/IServices/IPlantService.cs
++++ b/MyPlants/Interfaces/IServices/IPlantService.cs
+@@ -12,6 +12,12 @@ public interface IPlantService
+     Task DeletePlantAsync(Guid id);
+     Task<bool> WaterPlantAsync(Guid id);
+     Task<IReadOnlyList<Watering>> GetWateringHistoryAsync(Guid plantId);
++
++    /// <summary>
++    /// Supprime un arrosage de l'historique (suppression logique, fonctionne hors ligne) et recalcule la date du
++    /// dernier arrosage de la plante d'après les arrosages restants. Renvoie false si la plante est introuvable.
++    /// </summary>
++    Task<bool> DeleteWateringAsync(Guid plantId, Guid wateringId);
+     Task<bool> WaterPlantAsync(Guid id, DateTime date);
+     Task<int> ImportGuestPlantsAsync();
+     Task<bool> HasGuestPlantsAsync();
+diff --git a/MyPlants/Models/Watering.cs b/MyPlants/Models/Watering.cs
+index 3ac1283..3789d13 100644
+--- a/MyPlants/Models/Watering.cs
++++ b/MyPlants/Models/Watering.cs
+@@ -8,5 +8,9 @@ public class Watering
+     public DateTime Date { get; set; } = DateTime.Now;
+     public string? Note { get; set; }
+     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
++
++    /// <summary>Suppression logique : l'arrosage reste en base pour que la suppression soit synchronisée.</summary>
++    public DateTime? DeletedAt { get; set; }
++
+     public bool IsSynced { get; set; } = false;
+ }
+diff --git a/MyPlants/Pages/PlantDetails.razor b/MyPlants/Pages/PlantDetails.razor
+index 23cd777..246ae50 100644
+--- a/MyPlants/Pages/PlantDetails.razor
++++ b/MyPlants/Pages/PlantDetails.razor
+@@ -199,13 +199,23 @@ else
+                                                     }
+                                                 </div>
+ 
+-                                                @* Un arrosage saisi à une date passée n'a pas d'heure : on n'affiche pas "00:00". *@
+-                                                @if (HasTime(wateringEntry.Date))
+-                                                {
+-                                                    <span class="text-muted small">
+-                                                        @wateringEntry.Date.ToShortTimeString()
+-                                                    </span>
+-                                                }
++                                                <div class="d-flex align-items-center">
++                                                    @* Un arrosage saisi à une date passée n'a pas d'heure : on n'affiche pas "00:00". *@
++                                                    @if (HasTime(wateringEntry.Date))
++                                                    {
++                                                        <span class="text-muted small">
++                                                            @wateringEntry.Date.ToShortTimeString()
++                                                        </span>
++                                                    }
++
++                                                    <button type="button"
++                                                            class="btn btn-sm btn-outline-danger ms-2"
++                                                            title="@SharedResource.PlantDetails_WateringDelete_Button"
++                                                            aria-label="@SharedResource.PlantDetails_WateringDelete_Button"
++                                                            @onclick="() => OpenWateringDeleteDialog(wateringEntry)">
++                                                        <span aria-hidden="true">&times;</span>
++                                                    </button>
++                                                </div>
+ 
+                                             </div>
+                                         }
+@@ -347,6 +357,47 @@ else
+             </div>
+         </div>
+     }
++
++    @if (wateringToDelete is not null && plant is not null)
++    {
++        <div class="watering-modal-backdrop">
++            <div class="watering-modal"
++                 role="alertdialog"
++                 aria-modal="true"
++                 aria-labelledby="watering-delete-modal-title"
++                 aria-describedby="watering-delete-modal-message">
++
++                <h2 id="watering-delete-modal-title" class="h5 mb-3">
++                    @SharedResource.PlantDetails_WateringDelete_Title
++                </h2>
++
++                <p id="watering-delete-modal-message" class="mb-0">
++                    @(string.Format(SharedResource.PlantDetails_WateringDelete_Message, wateringToDelete.Date.ToShortDateString()))
++                </p>
++
++                <div class="d-flex justify-content-end gap-2 mt-4">
++                    <button type="button"
++                            class="btn btn-outline-secondary"
++                            @onclick="CancelWateringDeleteDialog"
++                            disabled="@deletingWatering">
++                        @SharedResource.Plants_Cancel
++                    </button>
++
++                    <button type="button"
++                            class="btn btn-danger"
++                            @onclick="ConfirmWateringDelete"
++                            disabled="@deletingWatering">
++                        @if (deletingWatering)
++                        {
++                            <span class="spinner-border spinner-border-sm me-2"
++                                  aria-hidden="true"></span>
++                        }
++                        @SharedResource.PlantDetails_Button_Delete
++                    </button>
++                </div>
++            </div>
++        </div>
++    }
+ }
+ 
+ @code {
+@@ -370,6 +421,10 @@ else
+ 
+     private bool showDeleteDialog;
+ 
++    private Watering? wateringToDelete;
++
++    private bool deletingWatering;
++
+     private bool deleting;
+ 
+     private DateTime selectedWateringDate = DateTime.Today;
+@@ -423,6 +478,36 @@ else
+         }
+     }
+ 
++    private void OpenWateringDeleteDialog(Watering entry) => wateringToDelete = entry;
++
++    private void CancelWateringDeleteDialog()
++    {
++        if (!deletingWatering)
++            wateringToDelete = null;
++    }
++
++    private async Task ConfirmWateringDelete()
++    {
++        if (plant is null || wateringToDelete is null || deletingWatering)
++            return;
++
++        deletingWatering = true;
++
++        try
++        {
++            await PlantService.DeleteWateringAsync(plant.Id, wateringToDelete.Id);
++
++            wateringToDelete = null;
++
++            // Recharge la fiche : l'historique et la date du dernier arrosage ont changé.
++            await LoadPlant(showLoader: false);
++        }
++        finally
++        {
++            deletingWatering = false;
++        }
++    }
++
+     private void EditPlant()
+     {
+         if (plant is null)
+diff --git a/MyPlants/Repositories/IndexedDbPlantRepository.cs b/MyPlants/Repositories/IndexedDbPlantRepository.cs
+index 97150fb..4dd9765 100644
+--- a/MyPlants/Repositories/IndexedDbPlantRepository.cs
++++ b/MyPlants/Repositories/IndexedDbPlantRepository.cs
+@@ -119,6 +119,16 @@ public class IndexedDbPlantRepository : IPlantRepository
+             profileId);
+     }
+ 
++    public async Task DeleteWateringAsync(Guid wateringId)
++    {
++        var profileId = _userSessionService.ProfileId;
++
++        await _jsRuntime.InvokeVoidAsync(
++            "myPlantsIndexedDb.deleteWatering",
++            wateringId.ToString(),
++            profileId);
++    }
++
+     public async Task<IReadOnlyList<Watering>> GetWateringHistoryAsync(
+         Guid plantId)
+     {
+diff --git a/MyPlants/Resources/SharedResource.Designer.cs b/MyPlants/Resources/SharedResource.Designer.cs
+index 23003ed..0a375b7 100644
+--- a/MyPlants/Resources/SharedResource.Designer.cs
++++ b/MyPlants/Resources/SharedResource.Designer.cs
+@@ -654,6 +654,33 @@ namespace MyPlants.Resources {
+             }
+         }
+         
++        /// <summary>
++        ///   Looks up a localized string similar to Delete this watering.
++        /// </summary>
++        public static string PlantDetails_WateringDelete_Button {
++            get {
++                return ResourceManager.GetString("PlantDetails_WateringDelete_Button", resourceCulture);
++            }
++        }
++        
++        /// <summary>
++        ///   Looks up a localized string similar to Delete this watering?.
++        /// </summary>
++        public static string PlantDetails_WateringDelete_Title {
++            get {
++                return ResourceManager.GetString("PlantDetails_WateringDelete_Title", resourceCulture);
++            }
++        }
++        
++        /// <summary>
++        ///   Looks up a localized string similar to The watering of {0} will be removed from the history, and the last watering date will be recalculated..
++        /// </summary>
++        public static string PlantDetails_WateringDelete_Message {
++            get {
++                return ResourceManager.GetString("PlantDetails_WateringDelete_Message", resourceCulture);
++            }
++        }
++        
+         /// <summary>
+         ///   Recherche une chaîne localisée semblable à Date planted.
+         /// </summary>
+diff --git a/MyPlants/Resources/SharedResource.ar.resx b/MyPlants/Resources/SharedResource.ar.resx
+index 6fbb38c..d4acdd9 100644
+--- a/MyPlants/Resources/SharedResource.ar.resx
++++ b/MyPlants/Resources/SharedResource.ar.resx
+@@ -255,6 +255,15 @@
+   <data name="PlantDetails_Delete_Message" xml:space="preserve">
+     <value>سيتم حذف النبتة «{0}» وتاريخ السقي الخاص بها. لا يمكن التراجع عن هذا الإجراء.</value>
+   </data>
++  <data name="PlantDetails_WateringDelete_Button" xml:space="preserve">
++    <value>حذف هذا الري</value>
++  </data>
++  <data name="PlantDetails_WateringDelete_Title" xml:space="preserve">
++    <value>حذف هذا الري؟</value>
++  </data>
++  <data name="PlantDetails_WateringDelete_Message" xml:space="preserve">
++    <value>سيتم حذف الري بتاريخ {0} من السجل وإعادة حساب تاريخ آخر ري.</value>
++  </data>
+   <data name="PlantDetails_Button_Back" xml:space="preserve">
+     <value>عودة إلى الوراء</value>
+   </data>
+diff --git a/MyPlants/Resources/SharedResource.fr.resx b/MyPlants/Resources/SharedResource.fr.resx
+index a589aab..9b325aa 100644
+--- a/MyPlants/Resources/SharedResource.fr.resx
++++ b/MyPlants/Resources/SharedResource.fr.resx
+@@ -255,6 +255,15 @@
+   <data name="PlantDetails_Delete_Message" xml:space="preserve">
+     <value>« {0} » et son historique d'arrosage seront supprimés. Cette action est irréversible.</value>
+   </data>
++  <data name="PlantDetails_WateringDelete_Button" xml:space="preserve">
++    <value>Supprimer cet arrosage</value>
++  </data>
++  <data name="PlantDetails_WateringDelete_Title" xml:space="preserve">
++    <value>Supprimer cet arrosage ?</value>
++  </data>
++  <data name="PlantDetails_WateringDelete_Message" xml:space="preserve">
++    <value>L'arrosage du {0} sera retiré de l'historique et la date du dernier arrosage sera recalculée.</value>
++  </data>
+   <data name="PlantDetails_Button_Back" xml:space="preserve">
+     <value>Retour</value>
+   </data>
+diff --git a/MyPlants/Resources/SharedResource.resx b/MyPlants/Resources/SharedResource.resx
+index f3e1992..5cdf909 100644
+--- a/MyPlants/Resources/SharedResource.resx
++++ b/MyPlants/Resources/SharedResource.resx
+@@ -255,6 +255,15 @@
+   <data name="PlantDetails_Delete_Message" xml:space="preserve">
+     <value>“{0}” and its watering history will be deleted. This cannot be undone.</value>
+   </data>
++  <data name="PlantDetails_WateringDelete_Button" xml:space="preserve">
++    <value>Delete this watering</value>
++  </data>
++  <data name="PlantDetails_WateringDelete_Title" xml:space="preserve">
++    <value>Delete this watering?</value>
++  </data>
++  <data name="PlantDetails_WateringDelete_Message" xml:space="preserve">
++    <value>The watering of {0} will be removed from the history, and the last watering date will be recalculated.</value>
++  </data>
+   <data name="PlantDetails_Button_Back" xml:space="preserve">
+     <value>Back</value>
+   </data>
+diff --git a/MyPlants/Services/PlantService.cs b/MyPlants/Services/PlantService.cs
+index edccf5b..bfe66ca 100644
+--- a/MyPlants/Services/PlantService.cs
++++ b/MyPlants/Services/PlantService.cs
+@@ -1,4 +1,5 @@
+-﻿using MyPlants.Interfaces.IBusinesses;
++﻿using MyPlants.Businesses;
++using MyPlants.Interfaces.IBusinesses;
+ using MyPlants.Interfaces.IRepositories;
+ using MyPlants.Interfaces.IServices;
+ using MyPlants.Models;
+@@ -114,6 +115,31 @@ public sealed class PlantService : IPlantService
+         return _repository.GetWateringHistoryAsync(plantId);
+     }
+ 
++    public async Task<bool> DeleteWateringAsync(Guid plantId, Guid wateringId)
++    {
++        var plant = await _repository.GetByIdAsync(plantId);
++
++        if (plant is null)
++            return false;
++
++        await _repository.DeleteWateringAsync(wateringId);
++
++        // Le dernier arrosage est toujours le plus récent de l'historique restant (nul s'il n'y en a plus).
++        var history = await _repository.GetWateringHistoryAsync(plantId);
++        var latest = _business.GetLastWateringDate(history);
++
++        if (!WateringHistory.IsSameInstant(plant.LastWatered, latest))
++        {
++            plant.LastWatered = latest;
++
++            await _repository.UpdateAsync(plant);
++        }
++
++        _dueCount.RequestRefresh();
++
++        return true;
++    }
++
+     public async Task<int> ImportGuestPlantsAsync()
+     {
+         await _userSessionService.InitializeAsync();
+diff --git a/MyPlants/Services/PlantSyncService.cs b/MyPlants/Services/PlantSyncService.cs
+index 86d1da4..8d5c7e0 100644
+--- a/MyPlants/Services/PlantSyncService.cs
++++ b/MyPlants/Services/PlantSyncService.cs
+@@ -185,11 +185,45 @@ public sealed class PlantSyncService : IPlantSyncService
+         if (plan.ToPull.Count > 0)
+             await _localWaterings.UpsertManyFromCloudAsync(plan.ToPull);
+ 
++        // Des arrosages supprimés sur un autre appareil : la date du dernier arrosage des plantes concernées
++        // est recalculée d'après l'historique restant.
++        var plantsWithDeletions = plan.ToPull
++            .Where(watering => watering.DeletedAt is not null)
++            .Select(watering => watering.PlantId)
++            .Distinct()
++            .ToList();
++
++        if (plantsWithDeletions.Count > 0)
++            await RecalculateLastWateredAsync(plantsWithDeletions);
++
+         await SaveCursorAsync(SyncCursorStore.Waterings, changes.Cursor);
+ 
+         return plan.ToPull.Count > 0;
+     }
+ 
++    // Remet LastWatered d'une plante d'accord avec son historique. N'écrit que si la valeur change : deux appareils
++    // arrivent au même résultat (fonction pure), il n'y a donc pas d'allers-retours de synchronisation.
++    private async Task RecalculateLastWateredAsync(IEnumerable<Guid> plantIds)
++    {
++        foreach (var plantId in plantIds)
++        {
++            var plant = await _localPlants.GetByIdAsync(plantId);
++
++            if (plant is null || plant.DeletedAt is not null)
++                continue;
++
++            var history = await _localPlants.GetWateringHistoryAsync(plantId);
++            var latest = WateringHistory.LatestDate(history);
++
++            if (WateringHistory.IsSameInstant(plant.LastWatered, latest))
++                continue;
++
++            plant.LastWatered = latest;
++
++            await _localPlants.UpdateAsync(plant);
++        }
++    }
++
+     // Point de départ de la lecture dans le cloud ; null = tout relire.
+     private async Task<DateTime?> GetSinceAsync(string table, bool hasLocalData)
+     {
+diff --git a/MyPlants/wwwroot/js/indexedDb.js b/MyPlants/wwwroot/js/indexedDb.js
+index 37d92ec..eb29a49 100644
+--- a/MyPlants/wwwroot/js/indexedDb.js
++++ b/MyPlants/wwwroot/js/indexedDb.js
+@@ -233,12 +233,36 @@ window.myPlantsIndexedDb = (function () {
+                 transaction.objectStore(WATERINGS).index("plantId").getAll(id));
+ 
+             // Les arrosages d'avant les profils n'ont pas de profileId : ils sont "guest".
++            // Les arrosages supprimés (suppression logique) ne sont plus affichés ni comptés.
+             return history
+-                .filter(watering => (watering.profileId ?? GUEST) === profileId)
++                .filter(watering => (watering.profileId ?? GUEST) === profileId && !watering.deletedAt)
+                 .sort((a, b) => new Date(b.date) - new Date(a.date));
+         });
+     }
+ 
++    // Suppression logique : l'arrosage reste en base, marqué supprimé et « à envoyer »,
++    // pour que la suppression parte au cloud puis aux autres appareils à la prochaine synchronisation.
++    async function deleteWatering(id, profileId) {
++        await inTransaction(WATERINGS, "readwrite", async transaction => {
++            const store = transaction.objectStore(WATERINGS);
++            const watering = await promisify(store.get(id.toString()));
++
++            if (!watering || (watering.profileId ?? GUEST) !== profileId || watering.deletedAt) {
++                return;
++            }
++
++            const timestamp = now();
++
++            await promisify(store.put({
++                ...watering,
++                profileId,
++                updatedAt: timestamp,
++                deletedAt: timestamp,
++                isSynced: false
++            }));
++        });
++    }
++
+     // ------------------------------------------------------ Invité -> compte
+ 
+     // Plantes invitées qui n'ont pas encore été copiées dans le profil cible.
+@@ -445,6 +469,7 @@ window.myPlantsIndexedDb = (function () {
+         delete: remove,
+         addWatering,
+         getWateringHistory,
++        deleteWatering,
+         hasGuestPlants,
+         importGuestPlants,
+         getUnsynced,
+diff --git a/MyPlants/wwwroot/js/supabaseWaterings.js b/MyPlants/wwwroot/js/supabaseWaterings.js
+index 8bba345..3eb4927 100644
+--- a/MyPlants/wwwroot/js/supabaseWaterings.js
++++ b/MyPlants/wwwroot/js/supabaseWaterings.js
+@@ -24,7 +24,9 @@ function toRow(watering, userId) {
+         user_id: userId,
+         plant_id: watering.plantId,
+         date: toIsoOrNull(watering.date),
+-        note: watering.note ?? null
++        note: watering.note ?? null,
++        // Suppression logique : null pour un arrosage actif, l'instant de la suppression sinon.
++        deleted_at: toIsoOrNull(watering.deletedAt)
+     };
+ }
+ 
+@@ -39,8 +41,7 @@ export async function getAll(since) {
+     for (let from = 0; ; from += PAGE_SIZE) {
+         let query = supabase
+             .from("waterings")
+-            .select("id, plant_id, date, note, updated_at")
+-            .is("deleted_at", null);
++            .select("id, plant_id, date, note, updated_at, deleted_at");
+ 
+         if (since) {
+             query = query.gt("updated_at", since);
+@@ -63,6 +64,8 @@ export async function getAll(since) {
+         date: row.date,
+         note: row.note,
+         updatedAt: row.updated_at,
++        // Les arrosages supprimés sont renvoyés : c'est ainsi que les autres appareils apprennent la suppression.
++        deletedAt: row.deleted_at,
+         isSynced: true
+     }));
+ }
+diff --git a/MyPlants/MyPlants.csproj b/MyPlants/MyPlants.csproj
+index 4a38c74..542e6e7 100644
+--- a/MyPlants/MyPlants.csproj
++++ b/MyPlants/MyPlants.csproj
+@@ -12,3 +12,3 @@
+   <PropertyGroup>
+-    <ApplicationVersion>0.22.3</ApplicationVersion>
++    <ApplicationVersion>0.23.0</ApplicationVersion>
+     <AssemblyVersion>$(ApplicationVersion)</AssemblyVersion>
+diff --git a/MyPlants/wwwroot/data/changelog.json b/MyPlants/wwwroot/data/changelog.json
+index bda92df..bc68baa 100644
+--- a/MyPlants/wwwroot/data/changelog.json
++++ b/MyPlants/wwwroot/data/changelog.json
+@@ -1,2 +1,17 @@
+ [
++  {
++    "version": "0.23.0",
++    "date": "2026-11-27",
++    "changes": {
++      "fr": [
++        "Historique d'arrosage : suppression d'un arrosage (avec confirmation, même hors ligne) et recalcul automatique de la date du dernier arrosage, y compris après une synchronisation"
++      ],
++      "en": [
++        "Watering history: delete a watering (with confirmation, works offline); the last watering date is recalculated automatically, including after a sync"
++      ],
++      "ar": [
++        "سجل الري: حذف عملية ري (مع تأكيد، ويعمل دون اتصال) وإعادة حساب تاريخ آخر ري تلقائياً، بما في ذلك بعد المزامنة"
++      ]
++    }
++  },
+   {

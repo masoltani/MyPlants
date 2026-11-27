@@ -13,4 +13,6 @@ public class PlantBusiness : IPlantBusiness
         if(plant.LastWatered is null || plant.LastWatered < date)
             plant.LastWatered = date;
     }
+
+    public DateTime? GetLastWateringDate(IEnumerable<Watering> waterings) => WateringHistory.LatestDate(waterings);
 }

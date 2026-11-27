@@ -1,4 +1,5 @@
-﻿using MyPlants.Interfaces.IBusinesses;
+﻿using MyPlants.Businesses;
+using MyPlants.Interfaces.IBusinesses;
 using MyPlants.Interfaces.IRepositories;
 using MyPlants.Interfaces.IServices;
 using MyPlants.Models;
@@ -112,6 +113,31 @@ public sealed class PlantService : IPlantService
     public Task<IReadOnlyList<Watering>> GetWateringHistoryAsync(Guid plantId)
     {
         return _repository.GetWateringHistoryAsync(plantId);
+    }
+
+    public async Task<bool> DeleteWateringAsync(Guid plantId, Guid wateringId)
+    {
+        var plant = await _repository.GetByIdAsync(plantId);
+
+        if (plant is null)
+            return false;
+
+        await _repository.DeleteWateringAsync(wateringId);
+
+        // Le dernier arrosage est toujours le plus récent de l'historique restant (nul s'il n'y en a plus).
+        var history = await _repository.GetWateringHistoryAsync(plantId);
+        var latest = _business.GetLastWateringDate(history);
+
+        if (!WateringHistory.IsSameInstant(plant.LastWatered, latest))
+        {
+            plant.LastWatered = latest;
+
+            await _repository.UpdateAsync(plant);
+        }
+
+        _dueCount.RequestRefresh();
+
+        return true;
     }
 
     public async Task<int> ImportGuestPlantsAsync()

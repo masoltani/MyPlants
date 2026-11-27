@@ -103,8 +103,24 @@ public sealed class FakePlantRepository : IPlantRepository
         return Task.CompletedTask;
     }
 
+    // Comme indexedDb.js : les arrosages supprimés (suppression logique) ne sont plus renvoyés.
     public Task<IReadOnlyList<Watering>> GetWateringHistoryAsync(Guid plantId) =>
-        Task.FromResult<IReadOnlyList<Watering>>(Waterings.Where(watering => watering.PlantId == plantId).ToList());
+        Task.FromResult<IReadOnlyList<Watering>>(
+            Waterings.Where(watering => watering.PlantId == plantId && watering.DeletedAt is null).ToList());
+
+    public Task DeleteWateringAsync(Guid wateringId)
+    {
+        var watering = Waterings.FirstOrDefault(entry => entry.Id == wateringId);
+
+        if (watering is not null && watering.DeletedAt is null)
+        {
+            watering.DeletedAt = DateTime.UtcNow;
+            watering.UpdatedAt = DateTime.UtcNow;
+            watering.IsSynced = false;
+        }
+
+        return Task.CompletedTask;
+    }
 
     public Task AddWateringAsync(Watering watering)
     {

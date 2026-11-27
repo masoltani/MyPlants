@@ -8,5 +8,9 @@ public class Watering
     public DateTime Date { get; set; } = DateTime.Now;
     public string? Note { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Suppression logique : l'arrosage reste en base pour que la suppression soit synchronisée.</summary>
+    public DateTime? DeletedAt { get; set; }
+
     public bool IsSynced { get; set; } = false;
 }

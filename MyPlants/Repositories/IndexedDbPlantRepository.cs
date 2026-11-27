@@ -119,6 +119,16 @@ public class IndexedDbPlantRepository : IPlantRepository
             profileId);
     }
 
+    public async Task DeleteWateringAsync(Guid wateringId)
+    {
+        var profileId = _userSessionService.ProfileId;
+
+        await _jsRuntime.InvokeVoidAsync(
+            "myPlantsIndexedDb.deleteWatering",
+            wateringId.ToString(),
+            profileId);
+    }
+
     public async Task<IReadOnlyList<Watering>> GetWateringHistoryAsync(
         Guid plantId)
     {

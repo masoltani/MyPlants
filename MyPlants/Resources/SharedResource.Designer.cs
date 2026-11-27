@@ -655,6 +655,33 @@ namespace MyPlants.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Delete this watering.
+        /// </summary>
+        public static string PlantDetails_WateringDelete_Button {
+            get {
+                return ResourceManager.GetString("PlantDetails_WateringDelete_Button", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Delete this watering?.
+        /// </summary>
+        public static string PlantDetails_WateringDelete_Title {
+            get {
+                return ResourceManager.GetString("PlantDetails_WateringDelete_Title", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The watering of {0} will be removed from the history, and the last watering date will be recalculated..
+        /// </summary>
+        public static string PlantDetails_WateringDelete_Message {
+            get {
+                return ResourceManager.GetString("PlantDetails_WateringDelete_Message", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Recherche une chaîne localisée semblable à Date planted.
         /// </summary>
         public static string PlantDetails_DatePlanted {

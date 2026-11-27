@@ -255,6 +255,15 @@
   <data name="PlantDetails_Delete_Message" xml:space="preserve">
     <value>سيتم حذف النبتة «{0}» وتاريخ السقي الخاص بها. لا يمكن التراجع عن هذا الإجراء.</value>
   </data>
+  <data name="PlantDetails_WateringDelete_Button" xml:space="preserve">
+    <value>حذف هذا الري</value>
+  </data>
+  <data name="PlantDetails_WateringDelete_Title" xml:space="preserve">
+    <value>حذف هذا الري؟</value>
+  </data>
+  <data name="PlantDetails_WateringDelete_Message" xml:space="preserve">
+    <value>سيتم حذف الري بتاريخ {0} من السجل وإعادة حساب تاريخ آخر ري.</value>
+  </data>
   <data name="PlantDetails_Button_Back" xml:space="preserve">
     <value>عودة إلى الوراء</value>
   </data>
