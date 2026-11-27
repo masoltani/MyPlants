@@ -1,6 +1,11 @@
 -- ============================================================================================
--- PROPOSITION, NON APPLIQUÉE. À relire, à essayer d'abord sur une base de TEST, puis à relancer
--- supabase/tests/rls_isolation.sql avant et après.
+-- PROPOSITION, NON APPLIQUÉE. À relire, puis à relancer supabase/tests/rls_isolation.sql avant et après.
+-- RÉVERSIBLE : l'annulation exacte est dans supabase/proposals/annuler_durcissement_profiles.sql (elle redonne
+-- les droits relevés dans supabase/reference/grants_reels.csv). Pas de base de test : c'est la règle du projet.
+-- Cette proposition ne modifie que des droits : aucune donnée, aucune politique, aucune table.
+--
+-- Règle du projet (mainteneur) : ni lecture ni écriture sans compte connecté. Or « anon » a tous les droits sur
+-- profiles : même si la RLS les neutralise peut-être, ce n'est pas conforme à la règle au niveau des droits.
 --
 -- Constat (supabase/reference/grants_reels.csv, requête 7 de exporter_le_reste.sql) :
 --   * plants et waterings : seul « authenticated » a INSERT, SELECT et UPDATE ; ni DELETE (l'application ne
@@ -37,5 +42,8 @@ commit;
 --   alter default privileges in schema public revoke all on sequences from anon, authenticated;
 --   alter default privileges in schema public revoke all on functions from anon, authenticated;
 --
--- À vérifier après application : se connecter dans l'application (la lecture de is_approved doit fonctionner),
--- créer un compte (le profil doit se créer), approuver ce compte depuis la console, puis synchroniser.
+-- À vérifier juste après application (si l'un de ces points échoue, lancer annuler_durcissement_profiles.sql) :
+--   1. se connecter dans l'application avec un compte approuvé (la lecture de is_approved doit fonctionner) ;
+--   2. créer un compte : son profil doit se créer (trigger) et le compte rester refusé ;
+--   3. l'approuver depuis la console (table profiles), se reconnecter, puis synchroniser.
+-- (l'étape 2 crée un vrai compte : utiliser une adresse jetable, supprimable ensuite depuis la console).

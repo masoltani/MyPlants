@@ -1,0 +1,31 @@
+diff --git a/MyPlants/MyPlants.csproj b/MyPlants/MyPlants.csproj
+index 7f3870f..4a38c74 100644
+--- a/MyPlants/MyPlants.csproj
++++ b/MyPlants/MyPlants.csproj
+@@ -12,3 +12,3 @@
+   <PropertyGroup>
+-    <ApplicationVersion>0.22.2</ApplicationVersion>
++    <ApplicationVersion>0.22.3</ApplicationVersion>
+     <AssemblyVersion>$(ApplicationVersion)</AssemblyVersion>
+diff --git a/MyPlants/wwwroot/data/changelog.json b/MyPlants/wwwroot/data/changelog.json
+index 584a90f..bda92df 100644
+--- a/MyPlants/wwwroot/data/changelog.json
++++ b/MyPlants/wwwroot/data/changelog.json
+@@ -1,2 +1,17 @@
+ [
++  {
++    "version": "0.22.3",
++    "date": "2026-11-27",
++    "changes": {
++      "fr": [
++        "Documentation : règles du projet pour la base Supabase (validation manuelle, accès réservé, modifications réversibles) et scripts d'annulation"
++      ],
++      "en": [
++        "Documentation: project rules for the Supabase database (manual approval, signed-in access only, reversible changes) and undo scripts"
++      ],
++      "ar": [
++        "التوثيق: قواعد المشروع لقاعدة بيانات Supabase (موافقة يدوية، وصول للمتصلين فقط، تغييرات قابلة للتراجع) وسكربتات التراجع"
++      ]
++    }
++  },
+   {

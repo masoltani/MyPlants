@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.22.3",
+    "date": "2026-11-27",
+    "changes": {
+      "fr": [
+        "Documentation : règles du projet pour la base Supabase (validation manuelle, accès réservé, modifications réversibles) et scripts d'annulation"
+      ],
+      "en": [
+        "Documentation: project rules for the Supabase database (manual approval, signed-in access only, reversible changes) and undo scripts"
+      ],
+      "ar": [
+        "التوثيق: قواعد المشروع لقاعدة بيانات Supabase (موافقة يدوية، وصول للمتصلين فقط، تغييرات قابلة للتراجع) وسكربتات التراجع"
+      ]
+    }
+  },
+  {
     "version": "0.22.2",
     "date": "2026-11-27",
     "changes": {

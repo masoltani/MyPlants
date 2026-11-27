@@ -2,14 +2,24 @@
 -- Test d'isolation des données (RLS) : un utilisateur ne voit ni ne modifie les données d'un autre,
 -- et un compte non approuvé ne peut rien écrire.
 --
--- NON EXÉCUTÉ À LA RÉDACTION (aucun serveur PostgreSQL disponible) : à lancer une première fois sur une
--- base de TEST, avant de s'y fier.
+-- NON EXÉCUTÉ À LA RÉDACTION (aucun serveur PostgreSQL disponible).
 --
--- Comment : copier ce fichier dans le SQL Editor de Supabase (il s'exécute avec le rôle postgres),
--- ou, en local : `supabase start`, puis psql sur l'adresse « DB URL » affichée par `supabase status`
--- (psql "<DB URL>" -f supabase/tests/rls_isolation.sql).
--- Tout est annulé à la fin (ROLLBACK) : rien n'est conservé. Le test s'arrête avec un message
--- « FAILLE : ... » à la première vérification qui échoue, et affiche « OK » à la fin sinon.
+-- Le projet n'a pas de base de test (voir supabase/README.md, « Règles du projet ») : ce script est donc
+-- conçu pour pouvoir tourner sur la base RÉELLE sans la modifier :
+--   1. tout s'exécute dans une transaction, annulée à la fin (ROLLBACK) : rien n'est conservé ;
+--   2. il ne crée et ne touche QUE ses propres lignes (identifiants aaaaaaaa-..., bbbbbbbb-..., cccccccc-...,
+--      adresses « @test.invalid ») : jamais un vrai compte, une vraie plante ni un vrai profil.
+--      Même si une faille existait, les « attaques » du test ne pourraient atteindre que ces lignes.
+--
+-- Précautions : le lancer EN ENTIER, d'un seul coup (SQL Editor de Supabase, rôle postgres). Ne jamais en exécuter
+-- une partie seulement. Après coup, vérifier que rien ne reste :
+--     select count(*) from auth.users where email like '%@test.invalid';     -- doit renvoyer 0
+-- Si ce n'est pas 0, voir « Annuler » dans supabase/README.md.
+-- Alternative gratuite sans toucher à la vraie base : `supabase start` (CLI + Docker, sur votre ordinateur),
+-- puis psql sur l'adresse « DB URL » affichée par `supabase status`.
+--
+-- Le test s'arrête avec un message « FAILLE : ... » à la première vérification qui échoue, et affiche
+-- « OK » à la fin sinon.
 --
 -- Les tables sont celles du schéma réel (supabase/reference/schema_tables_console.sql). Il suppose en plus
 -- les politiques et triggers décrits dans supabase/drafts/baseline_reconstituee.sql, NON ENCORE VÉRIFIÉS sur
@@ -150,9 +160,9 @@ begin
         null;
     end;
 
-    -- Et de se faire un profil approuvé tout neuf, ou de modifier celui d'un autre.
+    -- Et de modifier le profil d'un autre compte (de test).
     begin
-        update public.profiles set is_approved = true where id <> auth.uid();
+        update public.profiles set is_approved = true where id in ('aaaaaaaa-0000-0000-0000-00000000000a', 'bbbbbbbb-0000-0000-0000-00000000000b');
     exception when insufficient_privilege then
         null;
     end;
@@ -198,13 +208,13 @@ begin
 
     -- Ni modifiables, ni supprimables.
     begin
-        update public.profiles set is_approved = true;
+        update public.profiles set is_approved = true where id in ('aaaaaaaa-0000-0000-0000-00000000000a', 'bbbbbbbb-0000-0000-0000-00000000000b', 'cccccccc-0000-0000-0000-00000000000c');
     exception when insufficient_privilege then
         null;
     end;
 
     begin
-        delete from public.profiles;
+        delete from public.profiles where id in ('aaaaaaaa-0000-0000-0000-00000000000a', 'bbbbbbbb-0000-0000-0000-00000000000b', 'cccccccc-0000-0000-0000-00000000000c');
     exception when insufficient_privilege then
         null;
     end;
