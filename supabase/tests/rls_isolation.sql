@@ -11,8 +11,11 @@
 -- Tout est annulé à la fin (ROLLBACK) : rien n'est conservé. Le test s'arrête avec un message
 -- « FAILLE : ... » à la première vérification qui échoue, et affiche « OK » à la fin sinon.
 --
--- Il suppose les tables, triggers et politiques décrits dans supabase/drafts/baseline_reconstituee.sql
--- (en particulier : une politique RLS qui exige un compte approuvé, un trigger qui crée le profil).
+-- Les tables sont celles du schéma réel (supabase/reference/schema_tables_console.sql). Il suppose en plus
+-- les politiques et triggers décrits dans supabase/drafts/baseline_reconstituee.sql, NON ENCORE VÉRIFIÉS sur
+-- la vraie base (en particulier : une politique RLS qui exige un compte approuvé, un trigger qui crée le profil).
+-- Un échec ici peut donc venir d'une hypothèse fausse du brouillon autant que d'une vraie faille : le comprendre
+-- avant de conclure (comparer avec les politiques exportées par reference/exporter_le_reste.sql).
 -- Si la vraie base diffère, c'est ce test qu'il faut adapter en le relisant avec soin, pas
 -- la sécurité qu'il faut affaiblir.
 -- ============================================================================================
@@ -37,6 +40,11 @@ where id in ('aaaaaaaa-0000-0000-0000-00000000000a', 'bbbbbbbb-0000-0000-0000-00
 
 update public.profiles set is_approved = false
 where id = 'cccccccc-0000-0000-0000-00000000000c';
+
+-- Photographie des profils avant les tentatives de triche : la base de test peut déjà contenir d'autres comptes,
+-- les vérifications finales comparent donc avec cet état de départ plutôt qu'avec des nombres fixes.
+select set_config('test.profiles_total',    (select count(*) from public.profiles)::text, true);
+select set_config('test.profiles_approved', (select count(*) from public.profiles where is_approved)::text, true);
 
 -- Une plante et un arrosage pour B, créés par l'administrateur.
 insert into public.plants (id, user_id, name) values
@@ -70,9 +78,14 @@ begin
     get diagnostics n = row_count;
     if n <> 0 then raise exception 'FAILLE : A a modifié la plante de B'; end if;
 
-    delete from public.plants where id = 'bbbbbbbb-1111-0000-0000-000000000001';
-    get diagnostics n = row_count;
-    if n <> 0 then raise exception 'FAILLE : A a supprimé la plante de B'; end if;
+    -- (sur la vraie base, le droit DELETE n'est pas accordé : un refus de privilège est aussi un résultat correct)
+    begin
+        delete from public.plants where id = 'bbbbbbbb-1111-0000-0000-000000000001';
+        get diagnostics n = row_count;
+        if n <> 0 then raise exception 'FAILLE : A a supprimé la plante de B'; end if;
+    exception when insufficient_privilege then
+        null; -- attendu aussi
+    end;
 
     -- Se faire passer pour B à l'écriture doit être refusé par la politique RLS (code 42501).
     begin
@@ -94,10 +107,14 @@ begin
         null; -- attendu
     end;
 
-    -- Se faire approuver soi-même doit être impossible.
-    update public.profiles set is_approved = true where id = auth.uid();
-    get diagnostics n = row_count;
-    if n <> 0 then raise exception 'FAILLE : A a pu modifier son propre profil'; end if;
+    -- Modifier son propre profil doit être impossible (0 ligne, ou droit refusé une fois les droits durcis).
+    begin
+        update public.profiles set is_approved = true where id = auth.uid();
+        get diagnostics n = row_count;
+        if n <> 0 then raise exception 'FAILLE : A a pu modifier son propre profil'; end if;
+    exception when insufficient_privilege then
+        null; -- attendu aussi
+    end;
 
     -- A peut en revanche écrire ses propres données.
     insert into public.plants (id, user_id, name)
@@ -124,10 +141,37 @@ begin
     exception when insufficient_privilege then
         null; -- attendu
     end;
+
+    -- Tentative réelle de contourner la validation manuelle : C essaie de s'approuver lui-même.
+    -- Le résultat n'est vérifié qu'après coup, sur l'état final (voir plus bas), quel que soit le mécanisme du refus.
+    begin
+        update public.profiles set is_approved = true where id = auth.uid();
+    exception when insufficient_privilege then
+        null;
+    end;
+
+    -- Et de se faire un profil approuvé tout neuf, ou de modifier celui d'un autre.
+    begin
+        update public.profiles set is_approved = true where id <> auth.uid();
+    exception when insufficient_privilege then
+        null;
+    end;
 end
 $$;
 
 reset role;
+
+-- État final côté administrateur : C n'est toujours pas approuvé, et le nombre de comptes approuvés n'a pas changé.
+do $$
+begin
+    if (select is_approved from public.profiles where id = 'cccccccc-0000-0000-0000-00000000000c') then
+        raise exception 'FAILLE : un compte non approuvé a pu s''approuver lui-même';
+    end if;
+    if (select count(*) from public.profiles where is_approved) <> current_setting('test.profiles_approved')::int then
+        raise exception 'FAILLE : l''état d''approbation des comptes a été modifié par un utilisateur';
+    end if;
+end
+$$;
 
 -- ------------------------------------------------------------------ Visiteur sans compte (anon)
 
@@ -143,10 +187,43 @@ begin
     exception when insufficient_privilege then
         null; -- attendu aussi : pas même le droit de lire la table
     end;
+
+    -- Les profils (adresses e-mail, état d'approbation) ne doivent pas être lisibles sans compte.
+    begin
+        select count(*) into n from public.profiles;
+        if n <> 0 then raise exception 'FAILLE : un visiteur anonyme voit % profil(s)', n; end if;
+    exception when insufficient_privilege then
+        null; -- attendu aussi
+    end;
+
+    -- Ni modifiables, ni supprimables.
+    begin
+        update public.profiles set is_approved = true;
+    exception when insufficient_privilege then
+        null;
+    end;
+
+    begin
+        delete from public.profiles;
+    exception when insufficient_privilege then
+        null;
+    end;
 end
 $$;
 
 reset role;
+
+-- État final : un visiteur anonyme n'a rien pu modifier ni supprimer.
+do $$
+begin
+    if (select count(*) from public.profiles) <> current_setting('test.profiles_total')::int then
+        raise exception 'FAILLE : un visiteur anonyme a supprimé des profils';
+    end if;
+    if (select count(*) from public.profiles where is_approved) <> current_setting('test.profiles_approved')::int then
+        raise exception 'FAILLE : un visiteur anonyme a modifié l''approbation de comptes';
+    end if;
+end
+$$;
 
 do $$ begin raise notice 'OK : isolation des données vérifiée'; end $$;
 

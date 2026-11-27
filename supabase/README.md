@@ -1,15 +1,26 @@
 # Backend Supabase
 
-L'application s'appuie sur un projet Supabase (comptes, plantes, arrosages). **Le schéma réel n'est pas encore
-versionné dans ce dépôt** : aucun fichier `.sql` n'y figure, ni dans son historique. Ce dossier prépare son arrivée.
+L'application s'appuie sur un projet Supabase (comptes, plantes, arrosages). **Le schéma réel n'est que partiellement
+versionné dans ce dépôt** : les trois tables sont conservées à titre de référence (`reference/schema_tables_console.sql`,
+export de la console du 2026-11-27), mais les politiques RLS, les triggers, les fonctions, les index et les droits restent
+à exporter (voir ci-dessous). Ce dossier prépare leur arrivée.
 
 | Dossier | Contenu |
 | --- | --- |
+| `reference/schema_tables_console.sql` | Les trois tables **réelles** (export de la console, tel quel). Référence, **à ne pas exécuter**. |
+| `reference/exporter_le_reste.sql` | Requêtes de lecture seule à lancer dans la console pour exporter politiques, triggers, fonctions, index, contraintes et droits. |
+| `reference/grants_reels.csv` | Droits réels des rôles `anon` et `authenticated` sur les tables (résultat de la requête 7). |
+| `proposals/durcir_droits_profiles.sql` | **Proposition non appliquée** : retirer les droits excédentaires de `profiles` (voir le fichier). |
 | `migrations/` | Le schéma réel, appliqué par la CLI Supabase. **Vide pour l'instant** : à remplir (voir ci-dessous). |
-| `drafts/baseline_reconstituee.sql` | Brouillon déduit du code client. **Non vérifié, à ne pas appliquer en production.** Sert de point de comparaison. |
+| `drafts/baseline_reconstituee.sql` | Brouillon : tables alignées sur le schéma réel, le reste déduit du code client. **Non vérifié, à ne pas appliquer en production.** |
 | `tests/rls_isolation.sql` | Test d'isolation des données (RLS), à lancer sur une base de test. Non encore exécuté. |
 
 ## 1. Versionner le schéma réel (à faire une fois)
+
+**Prochaine étape : le reste du schéma.** Lancer les requêtes de `reference/exporter_le_reste.sql` dans le SQL Editor de
+Supabase (elles ne modifient rien) et conserver les résultats dans `reference/`. Il manque surtout les **politiques RLS**
+(est-ce bien la condition « compte approuvé » qui protège les écritures ?), le **trigger de création du profil** et le
+**trigger d'horodatage `updated_at`**. Ensuite, l'une des deux méthodes ci-dessous produit le fichier de migration.
 
 Le commentaire de `wwwroot/js/supabaseAuth.js` cite un script `lot10-comptes.sql` : les scripts `lot*.sql` qui ont
 construit la base existent donc ailleurs qu'ici. Deux façons de les récupérer, au choix :

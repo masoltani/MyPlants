@@ -1,0 +1,10 @@
+C6 (suite 2) - droits réels + proposition de durcissement + version 0.22.2.
+À appliquer après c6-schema-reel (version actuelle 0.22.1) :
+    git apply --check c6-droits.patch
+    git apply 1-C6c-droits-reels-et-proposition-profiles.patch
+    git apply 2-0.22.2-version-et-changelog.patch
+
+1  supabase/reference/grants_reels.csv (vos résultats), supabase/proposals/durcir_droits_profiles.sql
+   (PROPOSITION NON APPLIQUÉE : ne laisser que SELECT à « authenticated » sur profiles), brouillon aligné sur les
+   droits réels, tests/rls_isolation.sql renforcé (auto-approbation, anon sur profiles, état final comparé).
+2  MyPlants.csproj 0.22.1 -> 0.22.2 ; entrée en haut de changelog.json (fr/en/ar).

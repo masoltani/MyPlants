@@ -1,12 +1,12 @@
 -- ============================================================================================
--- BROUILLON reconstitué à partir du code client. NON VÉRIFIÉ.
+-- BROUILLON. Les TABLES sont alignées sur le schéma réel (supabase/reference/schema_tables_console.sql,
+-- fourni par le mainteneur le 2026-11-27). Tout le reste (politiques RLS, triggers, fonctions, index,
+-- droits) est encore RECONSTITUÉ à partir du code client et NON VÉRIFIÉ.
 --
 -- À NE PAS APPLIQUER TEL QUEL À LA BASE DE PRODUCTION.
 --
--- Ce fichier décrit ce que l'application ATTEND de Supabase (colonnes lues et écrites, appels de
--- fonction, comptes validés à la main). Il ne dit pas ce que la base contient réellement.
--- Il sert à relire le schéma réel en connaissance de cause : le vrai fichier de référence est
--- celui qui sera extrait de la console ou des scripts « lot*.sql » (voir supabase/README.md).
+-- Il sert de point de comparaison et de base au test supabase/tests/rls_isolation.sql. Le vrai fichier de
+-- référence sera construit une fois exportés les éléments listés dans supabase/reference/exporter_le_reste.sql.
 -- Il est volontairement hors de supabase/migrations/ pour que la CLI Supabase ne l'applique jamais.
 --
 -- Origine de chaque élément :
@@ -16,46 +16,63 @@
 --   keep_alive    .github/workflows/keep-alive.yml (POST /rest/v1/rpc/keep_alive, attend HTTP 200)
 --   triggers      « updated_at : heure du serveur, posée par le trigger » (SupabasePlantDto.cs)
 --
--- Points à confirmer sur la vraie base (marqués « À CONFIRMER » plus bas) :
---   - types de date_planted et last_watered (date ou timestamptz) ;
+-- Confirmé par le schéma réel : types (date_planted et last_watered sont des timestamptz), colonnes de
+-- profiles (email, created_at, approved_at), client_updated_at NOT NULL, clés étrangères sans « on delete cascade »,
+-- clé étrangère composite des arrosages vers (plants.id, plants.user_id).
+--
+-- Confirmé aussi (supabase/reference/grants_reels.csv) : droits de plants et waterings limités à
+-- INSERT, SELECT, UPDATE pour « authenticated » (pas de DELETE, rien pour « anon »). En revanche profiles a gardé
+-- TOUS les droits pour anon et authenticated : voir supabase/proposals/durcir_droits_profiles.sql.
+--
+-- Points encore à confirmer (marqués « À CONFIRMER » plus bas) :
 --   - les politiques RLS exigent-elles que le compte soit approuvé ? (supabaseAuth.js l'affirme :
 --     « La base de données l'impose déjà (voir lot10-comptes.sql) ») ;
---   - la création du profil à l'inscription (trigger sur auth.users) ;
---   - les suppressions définitives (delete) : l'application n'en fait aucune, seulement des deleted_at.
+--   - la création du profil à l'inscription (trigger sur auth.users), et qui renseigne profiles.email ;
+--   - qui renseigne profiles.approved_at (à la main, ou un trigger sur is_approved) ;
+--   - le trigger d'horodatage updated_at, et les index.
 -- ============================================================================================
 
 -- ---------------------------------------------------------------------------------- Tables
 
 create table if not exists public.profiles (
-    id          uuid primary key references auth.users (id) on delete cascade,
-    is_approved boolean not null default false
+    id          uuid primary key references auth.users (id),
+    email       text,
+    is_approved boolean not null default false,
+    created_at  timestamptz not null default now(),
+    approved_at timestamptz
 );
 
 create table if not exists public.plants (
-    id                uuid primary key,
-    user_id           uuid not null references auth.users (id) on delete cascade,
+    id                uuid primary key default gen_random_uuid(),
+    user_id           uuid not null references auth.users (id),
     name              text,
     species           text,
-    date_planted      timestamptz,   -- À CONFIRMER : date ou timestamptz
-    last_watered      timestamptz,   -- À CONFIRMER : date ou timestamptz
+    date_planted      timestamptz,
+    last_watered      timestamptz,
     is_archived       boolean not null default false,
     watering_interval integer,
-    client_updated_at timestamptz,   -- instant de la dernière modification faite par l'utilisateur
-    updated_at        timestamptz not null default now(),   -- heure du serveur, posée par le trigger
-    deleted_at        timestamptz
+    updated_at        timestamptz not null default now(),   -- heure du serveur, posée par le trigger (À CONFIRMER)
+    deleted_at        timestamptz,
+    client_updated_at timestamptz not null default now()    -- instant de la dernière modification faite par l'utilisateur
 );
+
+-- À CONFIRMER : exigé par la clé étrangère composite ci-dessous ; absent de l'export de la console.
+create unique index if not exists plants_id_user_id_key on public.plants (id, user_id);
 
 create table if not exists public.waterings (
-    id         uuid primary key,
-    user_id    uuid not null references auth.users (id) on delete cascade,
-    plant_id   uuid not null references public.plants (id) on delete cascade,
-    date       timestamptz not null,
+    id         uuid primary key default gen_random_uuid(),
+    user_id    uuid not null references auth.users (id),
+    plant_id   uuid not null,
+    date       timestamptz not null default now(),
     note       text,
-    updated_at timestamptz not null default now(),   -- heure du serveur, posée par le trigger
-    deleted_at timestamptz
+    updated_at timestamptz not null default now(),   -- heure du serveur, posée par le trigger (À CONFIRMER)
+    deleted_at timestamptz,
+    -- Un arrosage ne peut être rattaché qu'à une plante du même utilisateur.
+    -- Interprétation de l'export (deux lignes de même nom) : une seule clé composite.
+    constraint waterings_plant_owner_fk foreign key (plant_id, user_id) references public.plants (id, user_id)
 );
 
--- La synchronisation lit par pages triées sur (updated_at, id) pour un utilisateur donné.
+-- La synchronisation lit par pages triées sur (updated_at, id) pour un utilisateur donné. À CONFIRMER : index réels.
 create index if not exists plants_user_updated_idx    on public.plants    (user_id, updated_at, id);
 create index if not exists waterings_user_updated_idx on public.waterings (user_id, updated_at, id);
 create index if not exists waterings_plant_idx        on public.waterings (plant_id);
@@ -92,7 +109,7 @@ security definer
 set search_path = public
 as $$
 begin
-    insert into public.profiles (id) values (new.id) on conflict (id) do nothing;
+    insert into public.profiles (id, email) values (new.id, new.email) on conflict (id) do nothing;
     return new;
 end;
 $$;
@@ -124,7 +141,14 @@ create policy "profiles: lecture du sien" on public.profiles
     for select to authenticated
     using (id = (select auth.uid()));
 
+-- Droits réels de plants et waterings (confirmés) : pas de DELETE, rien pour anon.
+revoke all on table public.plants    from anon, authenticated;
+revoke all on table public.waterings from anon, authenticated;
+grant select, insert, update on table public.plants    to authenticated;
+grant select, insert, update on table public.waterings to authenticated;
+
 -- À CONFIRMER : la condition is_approved() fait-elle partie des politiques réelles ?
+-- (le droit DELETE n'existant pas, des politiques « for all » ou « for delete » seraient sans effet)
 drop policy if exists "plants: ses propres plantes" on public.plants;
 create policy "plants: ses propres plantes" on public.plants
     for all to authenticated

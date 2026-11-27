@@ -1,5 +1,35 @@
 [
   {
+    "version": "0.22.2",
+    "date": "2026-11-27",
+    "changes": {
+      "fr": [
+        "Documentation : droits réels de la base Supabase relevés, proposition de durcissement et test d'isolation renforcé"
+      ],
+      "en": [
+        "Documentation: actual Supabase permissions recorded, hardening proposal and stronger isolation test"
+      ],
+      "ar": [
+        "التوثيق: تسجيل صلاحيات Supabase الفعلية، واقتراح لتشديد الحماية، واختبار عزل أقوى"
+      ]
+    }
+  },
+  {
+    "version": "0.22.1",
+    "date": "2026-11-27",
+    "changes": {
+      "fr": [
+        "Documentation : schéma des tables Supabase ajouté au dépôt et requêtes pour exporter le reste"
+      ],
+      "en": [
+        "Documentation: Supabase table schema added to the repository, with queries to export the rest"
+      ],
+      "ar": [
+        "التوثيق: إضافة مخطط جداول Supabase إلى المستودع مع استعلامات لتصدير بقية المخطط"
+      ]
+    }
+  },
+  {
     "version": "0.22.0",
     "date": "2026-11-27",
     "changes": {

@@ -1,0 +1,31 @@
+diff --git a/MyPlants/MyPlants.csproj b/MyPlants/MyPlants.csproj
+index d418763..7f3870f 100644
+--- a/MyPlants/MyPlants.csproj
++++ b/MyPlants/MyPlants.csproj
+@@ -12,3 +12,3 @@
+   <PropertyGroup>
+-    <ApplicationVersion>0.22.1</ApplicationVersion>
++    <ApplicationVersion>0.22.2</ApplicationVersion>
+     <AssemblyVersion>$(ApplicationVersion)</AssemblyVersion>
+diff --git a/MyPlants/wwwroot/data/changelog.json b/MyPlants/wwwroot/data/changelog.json
+index 8421004..584a90f 100644
+--- a/MyPlants/wwwroot/data/changelog.json
++++ b/MyPlants/wwwroot/data/changelog.json
+@@ -1,2 +1,17 @@
+ [
++  {
++    "version": "0.22.2",
++    "date": "2026-11-27",
++    "changes": {
++      "fr": [
++        "Documentation : droits réels de la base Supabase relevés, proposition de durcissement et test d'isolation renforcé"
++      ],
++      "en": [
++        "Documentation: actual Supabase permissions recorded, hardening proposal and stronger isolation test"
++      ],
++      "ar": [
++        "التوثيق: تسجيل صلاحيات Supabase الفعلية، واقتراح لتشديد الحماية، واختبار عزل أقوى"
++      ]
++    }
++  },
+   {
