@@ -16,6 +16,13 @@ public class Plant : IValidatableObject
     public DateTime? DatePlanted { get; set; }
     public DateTime? LastWatered { get; set; }
     public bool IsArchived { get; set; }
+
+    /// <summary>
+    /// Report d'arrosage (E3) : tant que cette date n'est pas arrivée, la plante n'est pas à arroser.
+    /// Ne change ni l'historique ni la date du dernier arrosage ; un nouvel arrosage l'efface.
+    /// </summary>
+    public DateTime? PostponedUntil { get; set; }
+
     public int? WateringInterval { get; set; } // in days
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? DeletedAt { get; set; }

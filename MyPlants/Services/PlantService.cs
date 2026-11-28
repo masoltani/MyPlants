@@ -101,6 +101,7 @@ public sealed class PlantService : IPlantService
             return null;
 
         var previousLastWatered = plant.LastWatered;
+        var previousPostponedUntil = plant.PostponedUntil;
 
         var watering = new Watering
         {
@@ -110,11 +111,12 @@ public sealed class PlantService : IPlantService
         };
         await _repository.AddWateringAsync(watering);
         _business.SetLastWateringDate(plant, date);
+        plant.PostponedUntil = null; // arrosée : le report n'a plus lieu d'être
         await _repository.UpdateAsync(plant);
 
         _dueCount.RequestRefresh();
 
-        return new WateringReceipt(plant.Id, watering.Id, date, previousLastWatered);
+        return new WateringReceipt(plant.Id, watering.Id, date, previousLastWatered, previousPostponedUntil);
     }
 
     public async Task<bool> UndoWateringAsync(WateringReceipt receipt)
@@ -134,9 +136,29 @@ public sealed class PlantService : IPlantService
             && !WateringHistory.IsSameInstant(plant.LastWatered, receipt.PreviousLastWatered))
         {
             plant.LastWatered = receipt.PreviousLastWatered;
+            plant.PostponedUntil = receipt.PreviousPostponedUntil;
 
             await _repository.UpdateAsync(plant);
         }
+
+        _dueCount.RequestRefresh();
+
+        return true;
+    }
+
+    public async Task<bool> PostponeWateringAsync(Guid id, int days)
+    {
+        if (days is < 1 or > IPlantService.MaxPostponeDays)
+            return false;
+
+        var plant = await _repository.GetByIdAsync(id);
+
+        if (plant is null || plant.IsArchived)
+            return false;
+
+        plant.PostponedUntil = DateTime.Today.AddDays(days);
+
+        await _repository.UpdateAsync(plant);
 
         _dueCount.RequestRefresh();
 

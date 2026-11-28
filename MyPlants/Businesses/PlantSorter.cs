@@ -63,6 +63,10 @@ public static class PlantSorter
 
         var nextWatering = reference.Value.Date.AddDays(interval);
 
+        // Un report (E3) repousse l'échéance affichée, jamais l'avance.
+        if (plant.PostponedUntil is { } postponedUntil && postponedUntil.Date > nextWatering)
+            nextWatering = postponedUntil.Date;
+
         return (nextWatering - today.Date).Days;
     }
 }

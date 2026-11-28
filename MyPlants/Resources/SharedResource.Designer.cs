@@ -475,6 +475,33 @@ namespace MyPlants.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Postpone.
+        /// </summary>
+        public static string Home_Postpone {
+            get {
+                return ResourceManager.GetString("Home_Postpone", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Postpone by:.
+        /// </summary>
+        public static string Home_PostponeChoose {
+            get {
+                return ResourceManager.GetString("Home_PostponeChoose", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to +{0} d.
+        /// </summary>
+        public static string Home_PostponeDays {
+            get {
+                return ResourceManager.GetString("Home_PostponeDays", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Recherche une chaîne localisée semblable à To water today.
         /// </summary>
         public static string Home_Title {

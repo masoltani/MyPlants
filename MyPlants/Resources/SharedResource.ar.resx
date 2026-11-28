@@ -603,6 +603,15 @@
   <data name="Home_SeeAllPlants" xml:space="preserve">
     <value>عرض كل النباتات</value>
   </data>
+  <data name="Home_Postpone" xml:space="preserve">
+    <value>تأجيل</value>
+  </data>
+  <data name="Home_PostponeChoose" xml:space="preserve">
+    <value>تأجيل بمقدار:</value>
+  </data>
+  <data name="Home_PostponeDays" xml:space="preserve">
+    <value>+{0} يوم</value>
+  </data>
   <data name="Update_Available" xml:space="preserve">
     <value>يتوفر إصدار جديد من MyPlants.</value>
   </data>

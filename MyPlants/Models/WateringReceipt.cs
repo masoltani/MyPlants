@@ -7,4 +7,5 @@ namespace MyPlants.Models;
 /// <param name="WateringId">Arrosage créé.</param>
 /// <param name="Date">Date de cet arrosage.</param>
 /// <param name="PreviousLastWatered">Dernier arrosage de la plante avant celui-ci (null si aucun).</param>
-public sealed record WateringReceipt(Guid PlantId, Guid WateringId, DateTime Date, DateTime? PreviousLastWatered);
+/// <param name="PreviousPostponedUntil">Report en cours avant cet arrosage (E3), à remettre si on annule.</param>
+public sealed record WateringReceipt(Guid PlantId, Guid WateringId, DateTime Date, DateTime? PreviousLastWatered, DateTime? PreviousPostponedUntil = null);

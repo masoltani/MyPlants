@@ -89,6 +89,9 @@ public class SupabasePlantRepository : ISupabasePlantRepository, IAsyncDisposabl
             Species = row.Species,
             DatePlanted = row.DatePlanted,
             LastWatered = row.LastWatered,
+            PostponedUntil = row.PostponedUntil is { } until
+                ? (until.Kind == DateTimeKind.Utc ? until.ToLocalTime() : until).Date
+                : null,
             IsArchived = row.IsArchived,
             WateringInterval = row.WateringInterval,
             UpdatedAt = row.ClientUpdatedAt ?? row.UpdatedAt,

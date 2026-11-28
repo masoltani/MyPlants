@@ -603,6 +603,15 @@
   <data name="Home_SeeAllPlants" xml:space="preserve">
     <value> See all plants</value>
   </data>
+  <data name="Home_Postpone" xml:space="preserve">
+    <value>Postpone</value>
+  </data>
+  <data name="Home_PostponeChoose" xml:space="preserve">
+    <value>Postpone by:</value>
+  </data>
+  <data name="Home_PostponeDays" xml:space="preserve">
+    <value>+{0} d</value>
+  </data>
   <data name="Update_Available" xml:space="preserve">
     <value>A new version of MyPlants is available.</value>
   </data>

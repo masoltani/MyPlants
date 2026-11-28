@@ -39,13 +39,41 @@ else
                     <span class="badge @item.CssClass ms-2">@item.Text</span>
                 </div>
 
-                <button type="button"
-                        class="btn btn-secondary btn-sm"
-                        @onclick="() => WaterAsync(item.Plant.Id)"
-                        disabled="@(wateringId is not null)">
-                    <span aria-hidden="true">💧</span>
-                    @SharedResource.Plants_Water
-                </button>
+                <div class="d-flex align-items-center gap-1 flex-wrap justify-content-end">
+                    @if (postponeOpenId == item.Plant.Id)
+                    {
+                        <span class="small">@SharedResource.Home_PostponeChoose</span>
+
+                        @for (var days = 1; days <= IPlantService.MaxPostponeDays; days++)
+                        {
+                            var chosen = days;
+
+                            <button type="button"
+                                    class="btn btn-outline-secondary btn-sm"
+                                    @onclick="() => PostponeAsync(item.Plant.Id, chosen)"
+                                    disabled="@(wateringId is not null)">
+                                @string.Format(SharedResource.Home_PostponeDays, chosen)
+                            </button>
+                        }
+                    }
+                    else
+                    {
+                        <button type="button"
+                                class="btn btn-outline-secondary btn-sm"
+                                @onclick="() => postponeOpenId = item.Plant.Id"
+                                disabled="@(wateringId is not null)">
+                            @SharedResource.Home_Postpone
+                        </button>
+                    }
+
+                    <button type="button"
+                            class="btn btn-secondary btn-sm"
+                            @onclick="() => WaterAsync(item.Plant.Id)"
+                            disabled="@(wateringId is not null)">
+                        <span aria-hidden="true">💧</span>
+                        @SharedResource.Plants_Water
+                    </button>
+                </div>
             </li>
         }
     </ul>
@@ -122,6 +150,9 @@ else if (!string.IsNullOrWhiteSpace(importMessage))
     private Guid? wateringId;
 
     private WateringReceipt? lastReceipt;
+
+    // Plante dont les choix de report (1, 2, 3 jours) sont affichés.
+    private Guid? postponeOpenId;
 
     protected override async Task OnInitializedAsync()
     {
@@ -252,6 +283,33 @@ else if (!string.IsNullOrWhiteSpace(importMessage))
             if (receipt is not null)
             {
                 lastReceipt = receipt;
+                await LoadDueAsync();
+            }
+            else
+                dueError = true;
+        }
+        catch (Exception)
+        {
+            dueError = true;
+        }
+        finally
+        {
+            wateringId = null;
+        }
+    }
+
+    private async Task PostponeAsync(Guid id, int days)
+    {
+        if (wateringId is not null)
+            return;
+
+        wateringId = id;
+
+        try
+        {
+            if (await PlantService.PostponeWateringAsync(id, days))
+            {
+                postponeOpenId = null;
                 await LoadDueAsync();
             }
             else

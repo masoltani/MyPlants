@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.25.0",
+    "date": "2026-11-28",
+    "changes": {
+      "fr": [
+        "Accueil : bouton « Reporter » (1, 2 ou 3 jours) sur une plante à arroser, pour ne pas l'arroser trop tôt ; l'historique n'est pas modifié, le report expire seul et est pris en compte par le badge et les rappels"
+      ],
+      "en": [
+        "Home: a \"Postpone\" button (1, 2 or 3 days) on a plant due for watering, so you don't water too early; the history is untouched, the postponement expires by itself and is counted by the badge and reminders"
+      ],
+      "ar": [
+        "الرئيسية: زر «تأجيل» (يوم أو يومان أو ثلاثة) لنبتة حان ريّها كي لا تُسقى مبكراً؛ لا يتغيّر السجل، وينتهي التأجيل تلقائياً ويؤخذ في الاعتبار في الشارة والتذكيرات"
+      ]
+    }
+  },
+  {
     "version": "0.24.0",
     "date": "2026-11-28",
     "changes": {

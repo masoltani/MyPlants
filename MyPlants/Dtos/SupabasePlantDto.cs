@@ -19,6 +19,10 @@ public class SupabasePlantDto
     [JsonPropertyName("last_watered")]
     public DateTime? LastWatered { get; set; }
 
+    /// <summary>Report d'arrosage. Absent tant que la colonne n'existe pas dans le cloud (supabase/proposals/ajouter_postponed_until.sql).</summary>
+    [JsonPropertyName("postponed_until")]
+    public DateTime? PostponedUntil { get; set; }
+
     [JsonPropertyName("is_archived")]
     public bool IsArchived { get; set; }
 

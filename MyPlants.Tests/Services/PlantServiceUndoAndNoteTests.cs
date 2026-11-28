@@ -130,6 +130,69 @@ public class PlantServiceUndoAndNoteTests
         Assert.False(await service.UndoWateringAsync(new WateringReceipt(Guid.NewGuid(), Guid.NewGuid(), Now, null)));
     }
 
+    // ------------------------------------------------------------------ E3 : reporter un arrosage
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task Postponing_sets_the_date_without_touching_the_history(int days)
+    {
+        var (service, repository, refresher) = Create();
+        var plant = AddPlant(repository, Before);
+        plant.IsSynced = true;
+
+        Assert.True(await service.PostponeWateringAsync(plant.Id, days));
+
+        Assert.Equal(DateTime.Today.AddDays(days), plant.PostponedUntil);
+        Assert.Equal(Before, plant.LastWatered);
+        Assert.Empty(repository.Waterings);
+        Assert.False(plant.IsSynced, "le report doit partir vers le cloud");
+        Assert.Equal(1, refresher.Requests);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    [InlineData(-1)]
+    public async Task Postponing_outside_one_to_three_days_is_refused(int days)
+    {
+        var (service, repository, _) = Create();
+        var plant = AddPlant(repository, Before);
+
+        Assert.False(await service.PostponeWateringAsync(plant.Id, days));
+        Assert.Null(plant.PostponedUntil);
+    }
+
+    [Fact]
+    public async Task Postponing_an_unknown_or_archived_plant_is_refused()
+    {
+        var (service, repository, _) = Create();
+        var archived = AddPlant(repository, Before);
+        archived.IsArchived = true;
+
+        Assert.False(await service.PostponeWateringAsync(Guid.NewGuid(), 1));
+        Assert.False(await service.PostponeWateringAsync(archived.Id, 1));
+    }
+
+    [Fact]
+    public async Task Watering_clears_the_postponement_and_undo_puts_it_back()
+    {
+        var (service, repository, _) = Create();
+        var plant = AddPlant(repository, Before);
+        await service.PostponeWateringAsync(plant.Id, 2);
+        var postponed = plant.PostponedUntil;
+
+        var receipt = await service.RecordWateringAsync(plant.Id, Now);
+
+        Assert.Null(plant.PostponedUntil);
+
+        await service.UndoWateringAsync(receipt!);
+
+        Assert.Equal(postponed, plant.PostponedUntil);
+        Assert.Equal(Before, plant.LastWatered);
+    }
+
     [Theory]
     [InlineData(null, null)]
     [InlineData("", null)]

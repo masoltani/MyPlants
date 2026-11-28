@@ -18,6 +18,19 @@ const COLUMNS = `
     deleted_at
 `;
 
+// Colonne du report d'arrosage (E3). Elle n'existe dans le cloud qu'après supabase/proposals/ajouter_postponed_until.sql :
+// tant qu'elle manque, on travaille sans elle (le report reste alors sur l'appareil) au lieu de casser la synchronisation.
+const POSTPONE_COLUMN = "postponed_until";
+let postponeSupported = true;
+
+function columns() {
+    return postponeSupported ? `${COLUMNS},\n    ${POSTPONE_COLUMN}` : COLUMNS;
+}
+
+function isMissingPostponeColumn(error) {
+    return postponeSupported && String(error?.message ?? "").includes(POSTPONE_COLUMN);
+}
+
 // Lit l'identifiant de l'utilisateur dans la session locale (sans appel réseau).
 // La sécurité reste assurée côté serveur par les politiques RLS.
 async function requireUserId(supabase) {
@@ -41,16 +54,28 @@ export async function getAll(since) {
 
     // PostgREST renvoie au plus 1000 lignes par requête : on lit par pages, avec un tri stable.
     for (let from = 0; ; from += PAGE_SIZE) {
-        let query = supabase.from("plants").select(COLUMNS);
+        let query = supabase.from("plants").select(columns());
 
         if (since) {
             query = query.gt("updated_at", since);
         }
 
-        const { data } = await run(() => query
-            .order("updated_at", { ascending: true })
-            .order("id", { ascending: true })
-            .range(from, from + PAGE_SIZE - 1));
+        let data;
+
+        try {
+            ({ data } = await run(() => query
+                .order("updated_at", { ascending: true })
+                .order("id", { ascending: true })
+                .range(from, from + PAGE_SIZE - 1)));
+        } catch (error) {
+            if (!isMissingPostponeColumn(error)) {
+                throw error;
+            }
+
+            postponeSupported = false;
+
+            return getAll(since);
+        }
 
         rows.push(...(data ?? []));
 
@@ -79,7 +104,24 @@ export async function upsert(plant) {
         deleted_at: plant.deletedAt ?? null
     };
 
-    await run(() => supabase
-        .from("plants")
-        .upsert(row, { onConflict: "id" }));
+    if (postponeSupported) {
+        row[POSTPONE_COLUMN] = toIsoOrNull(plant.postponedUntil);
+    }
+
+    try {
+        await run(() => supabase
+            .from("plants")
+            .upsert(row, { onConflict: "id" }));
+    } catch (error) {
+        if (!isMissingPostponeColumn(error)) {
+            throw error;
+        }
+
+        postponeSupported = false;
+        delete row[POSTPONE_COLUMN];
+
+        await run(() => supabase
+            .from("plants")
+            .upsert(row, { onConflict: "id" }));
+    }
 }

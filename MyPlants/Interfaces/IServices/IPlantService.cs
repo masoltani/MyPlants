@@ -24,6 +24,15 @@ public interface IPlantService
     /// </summary>
     Task<bool> UndoWateringAsync(WateringReceipt receipt);
 
+    /// <summary>Longueur maximale d'un report d'arrosage, en jours.</summary>
+    const int MaxPostponeDays = 3;
+
+    /// <summary>
+    /// Reporte l'arrosage d'une plante de 1 à <see cref="MaxPostponeDays"/> jours à partir d'aujourd'hui (E3).
+    /// L'historique n'est pas touché. Renvoie false si la plante est introuvable ou archivée, ou si la durée est hors limites.
+    /// </summary>
+    Task<bool> PostponeWateringAsync(Guid id, int days);
+
     Task<IReadOnlyList<Watering>> GetWateringHistoryAsync(Guid plantId);
 
     /// <summary>
