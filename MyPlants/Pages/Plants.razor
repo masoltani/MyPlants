@@ -1,6 +1,7 @@
 ﻿@page "/plants"
 
 @using MyPlants.Businesses
+@using MyPlants.Components
 @using MyPlants.Extensions
 @using MyPlants.Interfaces.IServices
 @using MyPlants.Models
@@ -209,6 +210,8 @@
     }
 </div>
 
+<WateringUndoToast Receipt="lastReceipt" OnUndone="OnWateringUndoneAsync" OnClosed="CloseUndoToast" />
+
 <style>
 
     .plants-list {
@@ -340,6 +343,8 @@
 
     private Guid? wateringPlantId;
 
+    private WateringReceipt? lastReceipt;
+
     // Toutes les plantes du profil (archivées comprises) ; `plants` est la liste affichée, triée.
     private List<Plant> allPlants = new();
     private IReadOnlyList<Plant> plants = [];
@@ -412,6 +417,10 @@
         plants = PlantSorter.Sort(visible, sortOrder, today);
     }
 
+    private void CloseUndoToast() => lastReceipt = null;
+
+    private Task OnWateringUndoneAsync() => LoadPlants();
+
     private void AddPlant()
     {
         Navigation.NavigateToWithBaseUrl("plants/add");
@@ -432,10 +441,13 @@
 
         try
         {
-            var success = await PlantService.WaterPlantAsync(id);
+            var receipt = await PlantService.RecordWateringAsync(id, DateTime.Now);
 
-            if (success)
+            if (receipt is not null)
+            {
+                lastReceipt = receipt;
                 await LoadPlants();
+            }
             else
                 errorMessage = SharedResource.Error_Generic;
         }

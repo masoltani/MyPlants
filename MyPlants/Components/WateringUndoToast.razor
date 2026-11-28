@@ -1,0 +1,101 @@
+@using MyPlants.Interfaces.IServices
+@using MyPlants.Models
+@using MyPlants.Resources
+
+@implements IDisposable
+
+@inject IPlantService PlantService
+
+@* « Arrosé. Annuler » : reste visible quelques secondes après un arrosage (D2). *@
+@if (Receipt is not null)
+{
+    <div class="undo-toast" role="status" aria-live="polite">
+        <span>@SharedResource.Undo_Watered</span>
+
+        <button type="button"
+                class="btn btn-sm btn-light undo-toast-action"
+                @onclick="UndoAsync"
+                disabled="@undoing">
+            @SharedResource.Undo_Button
+        </button>
+    </div>
+}
+
+@code {
+    private const int VisibleSeconds = 7;
+
+    /// <summary>Arrosage à pouvoir annuler ; null = rien à afficher.</summary>
+    [Parameter]
+    public WateringReceipt? Receipt { get; set; }
+
+    /// <summary>Levé après une annulation réussie : la page recharge ses données.</summary>
+    [Parameter]
+    public EventCallback OnUndone { get; set; }
+
+    /// <summary>Levé quand le message doit disparaître (délai écoulé, ou annulation faite).</summary>
+    [Parameter]
+    public EventCallback OnClosed { get; set; }
+
+    private WateringReceipt? shown;
+    private CancellationTokenSource? timer;
+    private bool undoing;
+
+    protected override void OnParametersSet()
+    {
+        // Un nouvel arrosage remet le compte à rebours à zéro.
+        if (ReferenceEquals(Receipt, shown))
+            return;
+
+        shown = Receipt;
+        StopTimer();
+
+        if (Receipt is null)
+            return;
+
+        timer = new CancellationTokenSource();
+        _ = CloseLaterAsync(timer.Token);
+    }
+
+    private async Task CloseLaterAsync(CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(VisibleSeconds), token);
+        }
+        catch (TaskCanceledException)
+        {
+            return;
+        }
+
+        await InvokeAsync(() => OnClosed.InvokeAsync());
+    }
+
+    private async Task UndoAsync()
+    {
+        if (Receipt is null || undoing)
+            return;
+
+        undoing = true;
+        StopTimer();
+
+        try
+        {
+            if (await PlantService.UndoWateringAsync(Receipt))
+                await OnUndone.InvokeAsync();
+        }
+        finally
+        {
+            undoing = false;
+            await OnClosed.InvokeAsync();
+        }
+    }
+
+    private void StopTimer()
+    {
+        timer?.Cancel();
+        timer?.Dispose();
+        timer = null;
+    }
+
+    public void Dispose() => StopTimer();
+}

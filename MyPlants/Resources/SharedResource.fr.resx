@@ -264,6 +264,21 @@
   <data name="PlantDetails_WateringDelete_Message" xml:space="preserve">
     <value>L'arrosage du {0} sera retiré de l'historique et la date du dernier arrosage sera recalculée.</value>
   </data>
+  <data name="Undo_Watered" xml:space="preserve">
+    <value>Arrosé.</value>
+  </data>
+  <data name="Undo_Button" xml:space="preserve">
+    <value>Annuler</value>
+  </data>
+  <data name="PlantDetails_WateringNote_Label" xml:space="preserve">
+    <value>Note (facultatif)</value>
+  </data>
+  <data name="PlantDetails_WateringNote_Placeholder" xml:space="preserve">
+    <value>Engrais ajouté, feuilles jaunes, terreau sec…</value>
+  </data>
+  <data name="PlantDetails_WateringNote_Counter" xml:space="preserve">
+    <value>{0}/{1}</value>
+  </data>
   <data name="PlantDetails_Button_Back" xml:space="preserve">
     <value>Retour</value>
   </data>

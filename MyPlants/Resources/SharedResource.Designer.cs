@@ -682,6 +682,51 @@ namespace MyPlants.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Watered..
+        /// </summary>
+        public static string Undo_Watered {
+            get {
+                return ResourceManager.GetString("Undo_Watered", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Undo.
+        /// </summary>
+        public static string Undo_Button {
+            get {
+                return ResourceManager.GetString("Undo_Button", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Note (optional).
+        /// </summary>
+        public static string PlantDetails_WateringNote_Label {
+            get {
+                return ResourceManager.GetString("PlantDetails_WateringNote_Label", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Fertilizer added, yellow leaves, dry soil….
+        /// </summary>
+        public static string PlantDetails_WateringNote_Placeholder {
+            get {
+                return ResourceManager.GetString("PlantDetails_WateringNote_Placeholder", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to {0}/{1}.
+        /// </summary>
+        public static string PlantDetails_WateringNote_Counter {
+            get {
+                return ResourceManager.GetString("PlantDetails_WateringNote_Counter", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Recherche une chaîne localisée semblable à Date planted.
         /// </summary>
         public static string PlantDetails_DatePlanted {

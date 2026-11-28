@@ -264,6 +264,21 @@
   <data name="PlantDetails_WateringDelete_Message" xml:space="preserve">
     <value>The watering of {0} will be removed from the history, and the last watering date will be recalculated.</value>
   </data>
+  <data name="Undo_Watered" xml:space="preserve">
+    <value>Watered.</value>
+  </data>
+  <data name="Undo_Button" xml:space="preserve">
+    <value>Undo</value>
+  </data>
+  <data name="PlantDetails_WateringNote_Label" xml:space="preserve">
+    <value>Note (optional)</value>
+  </data>
+  <data name="PlantDetails_WateringNote_Placeholder" xml:space="preserve">
+    <value>Fertilizer added, yellow leaves, dry soil…</value>
+  </data>
+  <data name="PlantDetails_WateringNote_Counter" xml:space="preserve">
+    <value>{0}/{1}</value>
+  </data>
   <data name="PlantDetails_Button_Back" xml:space="preserve">
     <value>Back</value>
   </data>

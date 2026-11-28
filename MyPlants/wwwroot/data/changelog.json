@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.24.0",
+    "date": "2026-11-28",
+    "changes": {
+      "fr": [
+        "Arrosage : un message « Arrosé. Annuler » permet de défaire un arrosage fait par erreur pendant quelques secondes (accueil, liste et fiche d'une plante)",
+        "Arrosage à une date choisie : possibilité d'ajouter une note facultative (500 caractères maximum), visible dans l'historique"
+      ],
+      "en": [
+        "Watering: a \"Watered. Undo\" message lets you revert a mistaken watering for a few seconds (home, list and plant page)",
+        "Watering on a chosen date: you can add an optional note (500 characters max), shown in the history"
+      ],
+      "ar": [
+        "الري: رسالة «تم الري. تراجع» تتيح التراجع عن ري تم بالخطأ لبضع ثوانٍ (الرئيسية والقائمة وصفحة النبتة)",
+        "الري في تاريخ محدد: يمكن إضافة ملاحظة اختيارية (500 حرف كحد أقصى) تظهر في السجل"
+      ]
+    }
+  },
+  {
     "version": "0.23.0",
     "date": "2026-11-27",
     "changes": {

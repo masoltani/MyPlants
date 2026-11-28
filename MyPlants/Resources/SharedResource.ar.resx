@@ -264,6 +264,21 @@
   <data name="PlantDetails_WateringDelete_Message" xml:space="preserve">
     <value>سيتم حذف الري بتاريخ {0} من السجل وإعادة حساب تاريخ آخر ري.</value>
   </data>
+  <data name="Undo_Watered" xml:space="preserve">
+    <value>تم الري.</value>
+  </data>
+  <data name="Undo_Button" xml:space="preserve">
+    <value>تراجع</value>
+  </data>
+  <data name="PlantDetails_WateringNote_Label" xml:space="preserve">
+    <value>ملاحظة (اختياري)</value>
+  </data>
+  <data name="PlantDetails_WateringNote_Placeholder" xml:space="preserve">
+    <value>أضفت سماداً، أوراق صفراء، تربة جافة…</value>
+  </data>
+  <data name="PlantDetails_WateringNote_Counter" xml:space="preserve">
+    <value>{0}/{1}</value>
+  </data>
   <data name="PlantDetails_Button_Back" xml:space="preserve">
     <value>عودة إلى الوراء</value>
   </data>

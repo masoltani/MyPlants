@@ -1,6 +1,7 @@
 ﻿@page "/"
 
 @using MyPlants.Businesses
+@using MyPlants.Components
 @using MyPlants.Interfaces.IServices
 @using MyPlants.Models
 @using MyPlants.Resources
@@ -106,6 +107,8 @@ else if (!string.IsNullOrWhiteSpace(importMessage))
     </div>
 }
 
+<WateringUndoToast Receipt="lastReceipt" OnUndone="OnWateringUndoneAsync" OnClosed="CloseUndoToast" />
+
 @code {
     private sealed record DueItem(Plant Plant, string Text, string CssClass);
 
@@ -117,6 +120,8 @@ else if (!string.IsNullOrWhiteSpace(importMessage))
     private bool loadingDue = true;
     private bool dueError;
     private Guid? wateringId;
+
+    private WateringReceipt? lastReceipt;
 
     protected override async Task OnInitializedAsync()
     {
@@ -242,8 +247,13 @@ else if (!string.IsNullOrWhiteSpace(importMessage))
 
         try
         {
-            if (await PlantService.WaterPlantAsync(id))
+            var receipt = await PlantService.RecordWateringAsync(id, DateTime.Now);
+
+            if (receipt is not null)
+            {
+                lastReceipt = receipt;
                 await LoadDueAsync();
+            }
             else
                 dueError = true;
         }
@@ -256,6 +266,10 @@ else if (!string.IsNullOrWhiteSpace(importMessage))
             wateringId = null;
         }
     }
+
+    private void CloseUndoToast() => lastReceipt = null;
+
+    private Task OnWateringUndoneAsync() => LoadDueAsync();
 
     public void Dispose()
     {

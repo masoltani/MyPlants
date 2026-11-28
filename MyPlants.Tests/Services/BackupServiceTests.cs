@@ -99,6 +99,18 @@ public class BackupServiceTests
     }
 
     [Fact]
+    public async Task Import_keeps_the_note_of_a_watering()
+    {
+        var (service, repository, _) = Create();
+        var plant = new Plant { Name = "Monstera" };
+        var watering = new Watering { PlantId = plant.Id, Note = "Engrais ajouté" };
+
+        await service.ImportAsync(Backup([plant], [watering]));
+
+        Assert.Equal("Engrais ajouté", Assert.Single(repository.Waterings).Note);
+    }
+
+    [Fact]
     public async Task An_already_present_plant_is_left_untouched_but_its_missing_waterings_are_added()
     {
         var (service, repository, _) = Create();

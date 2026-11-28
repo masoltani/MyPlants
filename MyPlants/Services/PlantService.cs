@@ -91,15 +91,22 @@ public sealed class PlantService : IPlantService
 
     public Task<bool> WaterPlantAsync(Guid id) => WaterPlantAsync(id, DateTime.Now);
 
-    public async Task<bool> WaterPlantAsync(Guid id, DateTime date)
+    public async Task<bool> WaterPlantAsync(Guid id, DateTime date) =>
+        await RecordWateringAsync(id, date) is not null;
+
+    public async Task<WateringReceipt?> RecordWateringAsync(Guid id, DateTime date, string? note = null)
     {
         var plant = await _repository.GetByIdAsync(id);
         if (plant is null || plant.IsArchived)
-            return false;
+            return null;
+
+        var previousLastWatered = plant.LastWatered;
+
         var watering = new Watering
         {
             PlantId = plant.Id,
-            Date = date
+            Date = date,
+            Note = CleanNote(note)
         };
         await _repository.AddWateringAsync(watering);
         _business.SetLastWateringDate(plant, date);
@@ -107,7 +114,44 @@ public sealed class PlantService : IPlantService
 
         _dueCount.RequestRefresh();
 
+        return new WateringReceipt(plant.Id, watering.Id, date, previousLastWatered);
+    }
+
+    public async Task<bool> UndoWateringAsync(WateringReceipt receipt)
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+
+        var plant = await _repository.GetByIdAsync(receipt.PlantId);
+
+        if (plant is null)
+            return false;
+
+        await _repository.DeleteWateringAsync(receipt.WateringId);
+
+        // La plante n'a pas été arrosée depuis : elle retrouve exactement son dernier arrosage d'avant.
+        // Sinon (arrosage plus récent, ou arrosage plus ancien que le dernier), rien à corriger.
+        if (WateringHistory.IsSameInstant(plant.LastWatered, receipt.Date)
+            && !WateringHistory.IsSameInstant(plant.LastWatered, receipt.PreviousLastWatered))
+        {
+            plant.LastWatered = receipt.PreviousLastWatered;
+
+            await _repository.UpdateAsync(plant);
+        }
+
+        _dueCount.RequestRefresh();
+
         return true;
+    }
+
+    // Espaces retirés ; une note vide n'est pas enregistrée ; longueur limitée.
+    private static string? CleanNote(string? note)
+    {
+        var trimmed = note?.Trim();
+
+        if (string.IsNullOrEmpty(trimmed))
+            return null;
+
+        return trimmed.Length > Watering.MaxNoteLength ? trimmed[..Watering.MaxNoteLength] : trimmed;
     }
 
     public Task<IReadOnlyList<Watering>> GetWateringHistoryAsync(Guid plantId)

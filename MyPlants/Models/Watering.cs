@@ -7,6 +7,9 @@ public class Watering
     public Guid PlantId { get; set; }
     public DateTime Date { get; set; } = DateTime.Now;
     public string? Note { get; set; }
+
+    /// <summary>Longueur maximale d'une note d'arrosage.</summary>
+    public const int MaxNoteLength = 500;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
     /// <summary>Suppression logique : l'arrosage reste en base pour que la suppression soit synchronisée.</summary>

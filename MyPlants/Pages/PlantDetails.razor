@@ -293,6 +293,22 @@ else
                               @bind="selectedWateringDate"
                               ValueChanged="@(d => selectedWateringDate = d ?? DateTime.Today)" />
 
+                <label for="wateringNote" class="form-label mt-3">
+                    @SharedResource.PlantDetails_WateringNote_Label
+                </label>
+
+                <textarea id="wateringNote"
+                          class="form-control"
+                          rows="3"
+                          maxlength="@Watering.MaxNoteLength"
+                          placeholder="@SharedResource.PlantDetails_WateringNote_Placeholder"
+                          @bind="wateringNote"
+                          @bind:event="oninput"></textarea>
+
+                <div class="form-text text-end">
+                    @(string.Format(SharedResource.PlantDetails_WateringNote_Counter, wateringNote.Length, Watering.MaxNoteLength))
+                </div>
+
                 <div class="d-flex justify-content-end gap-2 mt-4">
                     <button type="button"
                             class="btn btn-outline-secondary"
@@ -398,6 +414,8 @@ else
             </div>
         </div>
     }
+
+    <WateringUndoToast Receipt="lastReceipt" OnUndone="OnWateringUndoneAsync" OnClosed="CloseUndoToast" />
 }
 
 @code {
@@ -422,6 +440,10 @@ else
     private bool showDeleteDialog;
 
     private Watering? wateringToDelete;
+
+    private string wateringNote = string.Empty;
+
+    private WateringReceipt? lastReceipt;
 
     private bool deletingWatering;
 
@@ -465,10 +487,11 @@ else
 
         try
         {
-            var success = await PlantService.WaterPlantAsync(plant.Id);
+            var receipt = await PlantService.RecordWateringAsync(plant.Id, DateTime.Now);
 
-            if (success)
+            if (receipt is not null)
             {
+                lastReceipt = receipt;
                 await LoadPlant(showLoader: false);
             }
         }
@@ -477,6 +500,10 @@ else
             watering = false;
         }
     }
+
+    private void CloseUndoToast() => lastReceipt = null;
+
+    private Task OnWateringUndoneAsync() => LoadPlant(showLoader: false);
 
     private void OpenWateringDeleteDialog(Watering entry) => wateringToDelete = entry;
 
@@ -567,6 +594,7 @@ else
             return;
 
         selectedWateringDate = DateTime.Today;
+        wateringNote = string.Empty;
         showWateringDialog = true;
     }
 
@@ -635,7 +663,7 @@ else
                 ? DateTime.Now
                 : chosenDate;
 
-            await PlantService.WaterPlantAsync(plant.Id, wateringDate);
+            lastReceipt = await PlantService.RecordWateringAsync(plant.Id, wateringDate, wateringNote);
 
             showWateringDialog = false;
             await LoadPlant(showLoader: false);
