@@ -96,6 +96,37 @@ public sealed class PlantService : IPlantService
 
     public async Task<WateringReceipt?> RecordWateringAsync(Guid id, DateTime date, string? note = null)
     {
+        var receipt = await RecordCoreAsync(id, date, note);
+
+        if (receipt is not null)
+            _dueCount.RequestRefresh();
+
+        return receipt;
+    }
+
+    public async Task<IReadOnlyList<WateringReceipt>> RecordWateringsAsync(IEnumerable<Guid> ids, DateTime date)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+
+        var receipts = new List<WateringReceipt>();
+
+        foreach (var id in ids.Distinct())
+        {
+            var receipt = await RecordCoreAsync(id, date, null);
+
+            if (receipt is not null)
+                receipts.Add(receipt);
+        }
+
+        if (receipts.Count > 0)
+            _dueCount.RequestRefresh();
+
+        return receipts;
+    }
+
+    // Enregistre un arrosage sans rafraîchir le badge : l'appelant s'en charge, une seule fois.
+    private async Task<WateringReceipt?> RecordCoreAsync(Guid id, DateTime date, string? note)
+    {
         var plant = await _repository.GetByIdAsync(id);
         if (plant is null || plant.IsArchived)
             return null;
@@ -114,8 +145,6 @@ public sealed class PlantService : IPlantService
         plant.PostponedUntil = null; // arrosée : le report n'a plus lieu d'être
         await _repository.UpdateAsync(plant);
 
-        _dueCount.RequestRefresh();
-
         return new WateringReceipt(plant.Id, watering.Id, date, previousLastWatered, previousPostponedUntil);
     }
 
@@ -123,6 +152,35 @@ public sealed class PlantService : IPlantService
     {
         ArgumentNullException.ThrowIfNull(receipt);
 
+        var undone = await UndoCoreAsync(receipt);
+
+        if (undone)
+            _dueCount.RequestRefresh();
+
+        return undone;
+    }
+
+    public async Task<int> UndoWateringsAsync(IEnumerable<WateringReceipt> receipts)
+    {
+        ArgumentNullException.ThrowIfNull(receipts);
+
+        var count = 0;
+
+        foreach (var receipt in receipts)
+        {
+            if (await UndoCoreAsync(receipt))
+                count++;
+        }
+
+        if (count > 0)
+            _dueCount.RequestRefresh();
+
+        return count;
+    }
+
+    // Annule un arrosage sans rafraîchir le badge : l'appelant s'en charge, une seule fois.
+    private async Task<bool> UndoCoreAsync(WateringReceipt receipt)
+    {
         var plant = await _repository.GetByIdAsync(receipt.PlantId);
 
         if (plant is null)
@@ -140,8 +198,6 @@ public sealed class PlantService : IPlantService
 
             await _repository.UpdateAsync(plant);
         }
-
-        _dueCount.RequestRefresh();
 
         return true;
     }

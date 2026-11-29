@@ -24,6 +24,16 @@ public interface IPlantService
     /// </summary>
     Task<bool> UndoWateringAsync(WateringReceipt receipt);
 
+    /// <summary>
+    /// Arrose plusieurs plantes à la même date (E5). Les plantes introuvables ou archivées sont ignorées, une plante
+    /// citée deux fois n'est arrosée qu'une fois, et le badge n'est rafraîchi qu'une seule fois à la fin.
+    /// Renvoie un reçu par plante arrosée.
+    /// </summary>
+    Task<IReadOnlyList<WateringReceipt>> RecordWateringsAsync(IEnumerable<Guid> ids, DateTime date);
+
+    /// <summary>Annule plusieurs arrosages d'un coup (un seul rafraîchissement du badge). Renvoie le nombre annulé.</summary>
+    Task<int> UndoWateringsAsync(IEnumerable<WateringReceipt> receipts);
+
     /// <summary>Longueur maximale d'un report d'arrosage, en jours.</summary>
     const int MaxPostponeDays = 3;
 

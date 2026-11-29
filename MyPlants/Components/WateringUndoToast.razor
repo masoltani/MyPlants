@@ -7,10 +7,10 @@
 @inject IPlantService PlantService
 
 @* « Arrosé. Annuler » : reste visible quelques secondes après un arrosage (D2). *@
-@if (Receipt is not null)
+@if (Current is { Count: > 0 } current)
 {
     <div class="undo-toast" role="status" aria-live="polite">
-        <span>@SharedResource.Undo_Watered</span>
+        <span>@(current.Count == 1 ? SharedResource.Undo_Watered : string.Format(SharedResource.Undo_WateredMany, current.Count))</span>
 
         <button type="button"
                 class="btn btn-sm btn-light undo-toast-action"
@@ -28,6 +28,13 @@
     [Parameter]
     public WateringReceipt? Receipt { get; set; }
 
+    /// <summary>Plusieurs arrosages à pouvoir annuler d'un coup (E5) ; prioritaire sur <see cref="Receipt"/>.</summary>
+    [Parameter]
+    public IReadOnlyList<WateringReceipt>? Receipts { get; set; }
+
+    private IReadOnlyList<WateringReceipt>? Current =>
+        Receipts is { Count: > 0 } ? Receipts : Receipt is null ? null : [Receipt];
+
     /// <summary>Levé après une annulation réussie : la page recharge ses données.</summary>
     [Parameter]
     public EventCallback OnUndone { get; set; }
@@ -36,20 +43,22 @@
     [Parameter]
     public EventCallback OnClosed { get; set; }
 
-    private WateringReceipt? shown;
+    private object? shown;
     private CancellationTokenSource? timer;
     private bool undoing;
 
     protected override void OnParametersSet()
     {
         // Un nouvel arrosage remet le compte à rebours à zéro.
-        if (ReferenceEquals(Receipt, shown))
+        var now = (object?)(Receipts is { Count: > 0 } ? Receipts : Receipt);
+
+        if (ReferenceEquals(now, shown))
             return;
 
-        shown = Receipt;
+        shown = now;
         StopTimer();
 
-        if (Receipt is null)
+        if (now is null)
             return;
 
         timer = new CancellationTokenSource();
@@ -72,7 +81,7 @@
 
     private async Task UndoAsync()
     {
-        if (Receipt is null || undoing)
+        if (Current is not { } receipts || undoing)
             return;
 
         undoing = true;
@@ -80,7 +89,7 @@
 
         try
         {
-            if (await PlantService.UndoWateringAsync(Receipt))
+            if (await PlantService.UndoWateringsAsync(receipts) > 0)
                 await OnUndone.InvokeAsync();
         }
         finally

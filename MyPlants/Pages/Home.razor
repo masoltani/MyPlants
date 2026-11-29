@@ -2,6 +2,7 @@
 
 @using MyPlants.Businesses
 @using MyPlants.Components
+@using MyPlants.Extensions
 @using MyPlants.Interfaces.IServices
 @using MyPlants.Models
 @using MyPlants.Resources
@@ -30,11 +31,37 @@ else if (duePlants.Count == 0)
 }
 else
 {
+    <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
+        <div class="form-check mb-0">
+            <input id="selectAllDue"
+                   type="checkbox"
+                   class="form-check-input"
+                   checked="@(selectedIds.Count == duePlants.Count)"
+                   @onchange="e => SelectAll((bool)e.Value!)" />
+
+            <label for="selectAllDue" class="form-check-label">@SharedResource.Home_SelectAll</label>
+        </div>
+
+        <button type="button"
+                class="btn btn-primary btn-sm"
+                @onclick="WaterSelectionAsync"
+                disabled="@(selectedIds.Count == 0 || wateringId is not null)">
+            <span aria-hidden="true">💧</span>
+            @string.Format(SharedResource.Home_WaterSelection, selectedIds.Count)
+        </button>
+    </div>
+
     <ul class="list-group mb-3">
         @foreach (var item in duePlants)
         {
             <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                <div>
+                <div class="d-flex align-items-center gap-2">
+                    <input type="checkbox"
+                           class="form-check-input mt-0"
+                           aria-label="@string.Format(SharedResource.Home_SelectPlant, item.Plant.Name)"
+                           checked="@selectedIds.Contains(item.Plant.Id)"
+                           @onchange="e => Select(item.Plant.Id, (bool)e.Value!)" />
+
                     <a href="@($"plants/{item.Plant.Id}")">@item.Plant.Name</a>
                     <span class="badge @item.CssClass ms-2">@item.Text</span>
                 </div>
@@ -77,6 +104,24 @@ else
             </li>
         }
     </ul>
+}
+
+@if (!loadingDue && !dueError && incompletePlants.Count > 0)
+{
+    @* E4 : plantes qui n'apparaîtront jamais à arroser tant que leur fiche est incomplète. *@
+    <section class="mb-3" aria-labelledby="to-complete-title">
+        <h2 id="to-complete-title" class="h5">@SharedResource.Home_ToComplete_Title</h2>
+
+        <ul class="list-group">
+            @foreach (var item in incompletePlants)
+            {
+                <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                    <a href="@($"plants/{item.Plant.Id}")">@item.Plant.Name</a>
+                    <span class="small text-muted">@item.Missing.ToText()</span>
+                </li>
+            }
+        </ul>
+    </section>
 }
 
 <p>
@@ -135,21 +180,31 @@ else if (!string.IsNullOrWhiteSpace(importMessage))
     </div>
 }
 
-<WateringUndoToast Receipt="lastReceipt" OnUndone="OnWateringUndoneAsync" OnClosed="CloseUndoToast" />
+<WateringUndoToast Receipt="lastReceipt" Receipts="lastReceipts" OnUndone="OnWateringUndoneAsync" OnClosed="CloseUndoToast" />
 
 @code {
     private sealed record DueItem(Plant Plant, string Text, string CssClass);
+
+    private sealed record IncompleteItem(Plant Plant, MissingScheduleInfo Missing);
 
     private bool isCheckingSession = true;
     private bool showGuestImport;
     private bool isImporting;
     private string? importMessage;
     private List<DueItem> duePlants = [];
+
+    private List<IncompleteItem> incompletePlants = [];
     private bool loadingDue = true;
     private bool dueError;
     private Guid? wateringId;
 
     private WateringReceipt? lastReceipt;
+
+    // Arrosage de plusieurs plantes (E5) : un seul message « Annuler » pour toute la sélection.
+    private IReadOnlyList<WateringReceipt>? lastReceipts;
+
+    // Plantes cochées dans la liste « à arroser ».
+    private readonly HashSet<Guid> selectedIds = [];
 
     // Plante dont les choix de report (1, 2, 3 jours) sont affichés.
     private Guid? postponeOpenId;
@@ -256,6 +311,14 @@ else if (!string.IsNullOrWhiteSpace(importMessage))
                     : new DueItem(item.Plant, SharedResource.Plants_WaterToday, "text-bg-warning"))
                 .ToList();
 
+            selectedIds.IntersectWith(duePlants.Select(item => item.Plant.Id));
+
+            incompletePlants = plants
+                .Select(plant => new IncompleteItem(plant, WateringDiagnosis.Diagnose(plant)))
+                .Where(item => item.Missing != MissingScheduleInfo.None)
+                .OrderBy(item => item.Plant.Name ?? string.Empty, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+
             dueError = false;
         }
         catch (Exception ex)
@@ -283,6 +346,7 @@ else if (!string.IsNullOrWhiteSpace(importMessage))
             if (receipt is not null)
             {
                 lastReceipt = receipt;
+                lastReceipts = null;
                 await LoadDueAsync();
             }
             else
@@ -325,7 +389,58 @@ else if (!string.IsNullOrWhiteSpace(importMessage))
         }
     }
 
-    private void CloseUndoToast() => lastReceipt = null;
+    private void Select(Guid id, bool selected)
+    {
+        if (selected)
+            selectedIds.Add(id);
+        else
+            selectedIds.Remove(id);
+    }
+
+    private void SelectAll(bool selected)
+    {
+        selectedIds.Clear();
+
+        if (selected)
+            selectedIds.UnionWith(duePlants.Select(item => item.Plant.Id));
+    }
+
+    private async Task WaterSelectionAsync()
+    {
+        if (wateringId is not null || selectedIds.Count == 0)
+            return;
+
+        // Guid.Empty : « un arrosage est en cours », ce qui désactive les boutons.
+        wateringId = Guid.Empty;
+
+        try
+        {
+            var receipts = await PlantService.RecordWateringsAsync(selectedIds.ToList(), DateTime.Now);
+
+            if (receipts.Count > 0)
+            {
+                lastReceipts = receipts;
+                lastReceipt = null;
+            }
+
+            selectedIds.Clear();
+            await LoadDueAsync();
+        }
+        catch (Exception)
+        {
+            dueError = true;
+        }
+        finally
+        {
+            wateringId = null;
+        }
+    }
+
+    private void CloseUndoToast()
+    {
+        lastReceipt = null;
+        lastReceipts = null;
+    }
 
     private Task OnWateringUndoneAsync() => LoadDueAsync();
 

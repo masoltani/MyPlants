@@ -1,5 +1,6 @@
 ﻿@page "/plants/{Id:guid}"
 
+@using MyPlants.Businesses
 @using MyPlants.Extensions
 @using MyPlants.Interfaces.IServices
 @using MyPlants.Models
@@ -552,17 +553,23 @@ else
 
     private string GetNextWateringDate()
     {
-        if (plant?.LastWatered is null ||
-            plant.WateringInterval is null)
+        if (plant is null)
+            return string.Empty;
+
+        // Même règle que l'accueil, le badge et les rappels (plantation, report d'arrosage compris).
+        var today = DateTime.Today;
+        var days = PlantSorter.GetDaysUntilWatering(plant, today);
+
+        if (days is null)
         {
-            return SharedResource.PlantDetails_WateringInterval_NotConfigured;
+            var missing = WateringDiagnosis.Diagnose(plant);
+
+            return missing == MissingScheduleInfo.None
+                ? SharedResource.PlantDetails_WateringInterval_NotConfigured
+                : missing.ToText();
         }
 
-        var nextWatering =
-            plant.LastWatered.Value.Date
-                .AddDays(plant.WateringInterval.Value);
-
-        return nextWatering.ToDisplayDate();
+        return today.AddDays(days.Value).ToDisplayDate();
     }
 
     private static bool HasTime(DateTime date)

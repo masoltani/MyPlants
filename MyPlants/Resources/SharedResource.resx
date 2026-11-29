@@ -612,6 +612,27 @@
   <data name="Home_PostponeDays" xml:space="preserve">
     <value>+{0} d</value>
   </data>
+  <data name="Home_ToComplete_Title" xml:space="preserve">
+    <value>To complete</value>
+  </data>
+  <data name="Home_SelectAll" xml:space="preserve">
+    <value>Select all</value>
+  </data>
+  <data name="Home_SelectPlant" xml:space="preserve">
+    <value>Select {0}</value>
+  </data>
+  <data name="Home_WaterSelection" xml:space="preserve">
+    <value>Water selection ({0})</value>
+  </data>
+  <data name="Undo_WateredMany" xml:space="preserve">
+    <value>{0} plants watered.</value>
+  </data>
+  <data name="Schedule_Missing_Interval" xml:space="preserve">
+    <value>Add a watering interval</value>
+  </data>
+  <data name="Schedule_Missing_FirstWatering" xml:space="preserve">
+    <value>Enter a first watering or a planting date</value>
+  </data>
   <data name="Update_Available" xml:space="preserve">
     <value>A new version of MyPlants is available.</value>
   </data>

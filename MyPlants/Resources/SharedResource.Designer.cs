@@ -502,6 +502,69 @@ namespace MyPlants.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to To complete.
+        /// </summary>
+        public static string Home_ToComplete_Title {
+            get {
+                return ResourceManager.GetString("Home_ToComplete_Title", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Select all.
+        /// </summary>
+        public static string Home_SelectAll {
+            get {
+                return ResourceManager.GetString("Home_SelectAll", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Select {0}.
+        /// </summary>
+        public static string Home_SelectPlant {
+            get {
+                return ResourceManager.GetString("Home_SelectPlant", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Water selection ({0}).
+        /// </summary>
+        public static string Home_WaterSelection {
+            get {
+                return ResourceManager.GetString("Home_WaterSelection", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to {0} plants watered..
+        /// </summary>
+        public static string Undo_WateredMany {
+            get {
+                return ResourceManager.GetString("Undo_WateredMany", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Add a watering interval.
+        /// </summary>
+        public static string Schedule_Missing_Interval {
+            get {
+                return ResourceManager.GetString("Schedule_Missing_Interval", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Enter a first watering or a planting date.
+        /// </summary>
+        public static string Schedule_Missing_FirstWatering {
+            get {
+                return ResourceManager.GetString("Schedule_Missing_FirstWatering", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Recherche une chaîne localisée semblable à To water today.
         /// </summary>
         public static string Home_Title {

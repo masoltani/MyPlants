@@ -1,5 +1,38 @@
 [
   {
+    "version": "0.27.0",
+    "date": "2026-11-29",
+    "changes": {
+      "fr": [
+        "Accueil : cases à cocher et bouton « Arroser la sélection » pour arroser plusieurs plantes d'un coup à la date du jour ; un seul message « Annuler » couvre toute la sélection"
+      ],
+      "en": [
+        "Home: checkboxes and a \"Water selection\" button to water several plants at once with today's date; a single \"Undo\" message covers the whole selection"
+      ],
+      "ar": [
+        "الرئيسية: خانات اختيار وزر «ري المحدد» لسقي عدة نباتات دفعة واحدة بتاريخ اليوم؛ ورسالة «تراجع» واحدة تشمل التحديد كاملاً"
+      ]
+    }
+  },
+  {
+    "version": "0.26.0",
+    "date": "2026-11-29",
+    "changes": {
+      "fr": [
+        "Accueil : une section « À compléter » liste les plantes sans échéance (intervalle ou premier arrosage manquant), avec le message précis ; le même message apparaît dans la liste et sur la fiche",
+        "Fiche d'une plante : la prochaine date d'arrosage suit maintenant la même règle que l'accueil (date de plantation et report compris)"
+      ],
+      "en": [
+        "Home: a \"To complete\" section lists plants with no due date (missing interval or first watering), with the exact reason; the same message appears in the list and on the plant page",
+        "Plant page: the next watering date now follows the same rule as the home page (planting date and postponement included)"
+      ],
+      "ar": [
+        "الرئيسية: قسم «لإكمال البيانات» يعرض النباتات التي ليس لها موعد ري (فترة الري أو أول ري ناقص) مع السبب الدقيق؛ وتظهر الرسالة نفسها في القائمة وفي صفحة النبتة",
+        "صفحة النبتة: موعد الري التالي يتبع الآن قاعدة الرئيسية نفسها (مع تاريخ الغرس والتأجيل)"
+      ]
+    }
+  },
+  {
     "version": "0.25.0",
     "date": "2026-11-28",
     "changes": {
