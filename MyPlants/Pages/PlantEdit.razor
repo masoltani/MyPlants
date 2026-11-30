@@ -114,6 +114,20 @@
                         <ValidationMessage For="@(() => plant.WateringInterval)" />
                     </div>
 
+                    <div class="mb-3">
+                        <label for="placement" class="form-label">
+                            @SharedResource.PlantEdit_Placement_Label
+                        </label>
+
+                        <select id="placement"
+                                class="form-select"
+                                value="@PlacementValue"
+                                @onchange="OnPlacementChanged">
+                            <option value="@PlacementIndoor">@SharedResource.PlantEdit_Placement_Indoor</option>
+                            <option value="@PlacementOutdoor">@SharedResource.PlantEdit_Placement_Outdoor</option>
+                        </select>
+                    </div>
+
                     <div class="form-check mb-4">
                         <InputCheckbox id="archived"
                                        class="form-check-input"
@@ -183,6 +197,14 @@
 
         loading = false;
     }
+
+    private const string PlacementIndoor = "indoor";
+    private const string PlacementOutdoor = "outdoor";
+
+    private string PlacementValue => plant.IsOutdoor == true ? PlacementOutdoor : PlacementIndoor;
+
+    private void OnPlacementChanged(ChangeEventArgs e) =>
+        plant.IsOutdoor = string.Equals(e.Value?.ToString(), PlacementOutdoor, StringComparison.Ordinal);
 
     private async Task SavePlant()
     {

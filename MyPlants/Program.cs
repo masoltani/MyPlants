@@ -44,6 +44,7 @@ builder.Services
     .AddScoped<DueCountService>()
     .AddScoped<IDueCountRefresher>(sp => sp.GetRequiredService<DueCountService>())
     .AddScoped<BackupService>()
+    .AddScoped<LocationPreferenceService>()
     .AddScoped<ReminderService>(); ;
 
 var app = builder.Build();

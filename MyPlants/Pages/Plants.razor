@@ -137,6 +137,13 @@
                                         @alert.Text
                                     </span>
                                 }
+
+                                @if (plant.IsOutdoor == true)
+                                {
+                                    <span class="badge text-bg-success ms-2">
+                                        @SharedResource.PlantEdit_Placement_Outdoor
+                                    </span>
+                                }
                             </h2>
 
                             <div class="plant-species">

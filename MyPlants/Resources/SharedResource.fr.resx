@@ -618,6 +618,33 @@
   <data name="Home_SelectAll" xml:space="preserve">
     <value>Tout sélectionner</value>
   </data>
+  <data name="PlantEdit_Placement_Label" xml:space="preserve">
+    <value>Emplacement</value>
+  </data>
+  <data name="PlantEdit_Placement_Indoor" xml:space="preserve">
+    <value>Intérieur</value>
+  </data>
+  <data name="PlantEdit_Placement_Outdoor" xml:space="preserve">
+    <value>Extérieur</value>
+  </data>
+  <data name="Settings_Location_Title" xml:space="preserve">
+    <value>Localisation</value>
+  </data>
+  <data name="Settings_Location_Description" xml:space="preserve">
+    <value>Sert uniquement à consulter la météo des plantes d'extérieur. Enregistrée sur cet appareil uniquement : jamais envoyée au cloud, pas de GPS.</value>
+  </data>
+  <data name="Settings_Location_City_Label" xml:space="preserve">
+    <value>Ville (pour les plantes d'extérieur)</value>
+  </data>
+  <data name="Settings_Location_Save" xml:space="preserve">
+    <value>Enregistrer</value>
+  </data>
+  <data name="Settings_Location_Clear" xml:space="preserve">
+    <value>Effacer</value>
+  </data>
+  <data name="Settings_Location_Saved" xml:space="preserve">
+    <value>Enregistré.</value>
+  </data>
   <data name="Home_SelectPlant" xml:space="preserve">
     <value>Sélectionner {0}</value>
   </data>

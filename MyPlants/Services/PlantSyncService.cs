@@ -146,7 +146,7 @@ public sealed class PlantSyncService : IPlantSyncService
         {
             localById.TryGetValue(plant.Id, out var local);
 
-            PostponementMerge.KeepLocalWhenCloudHasNone(plant, local);
+            CloudFieldsMerge.KeepLocalValuesTheCloudLacks(plant, local);
 
             await _localPlants.UpsertFromCloudAsync(plant, local?.UpdatedAt);
         }

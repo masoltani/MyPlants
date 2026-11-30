@@ -23,6 +23,10 @@ public class SupabasePlantDto
     [JsonPropertyName("postponed_until")]
     public DateTime? PostponedUntil { get; set; }
 
+    /// <summary>Plante d'extérieur (G1). Absent tant que la colonne n'existe pas dans le cloud (supabase/proposals/ajouter_is_outdoor.sql).</summary>
+    [JsonPropertyName("is_outdoor")]
+    public bool? IsOutdoor { get; set; }
+
     [JsonPropertyName("is_archived")]
     public bool IsArchived { get; set; }
 

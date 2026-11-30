@@ -1,0 +1,34 @@
+diff --git a/MyPlants/Pages/PlantEdit.razor b/MyPlants/Pages/PlantEdit.razor
+index ee84321..2ab4644 100644
+--- a/MyPlants/Pages/PlantEdit.razor
++++ b/MyPlants/Pages/PlantEdit.razor
+@@ -121,10 +121,10 @@
+ 
+                         <select id="placement"
+                                 class="form-select"
+-                                value="@(plant.IsOutdoor == true ? "outdoor" : "indoor")"
+-                                @onchange="e => plant.IsOutdoor = (string?)e.Value == "outdoor"">
+-                            <option value="indoor">@SharedResource.PlantEdit_Placement_Indoor</option>
+-                            <option value="outdoor">@SharedResource.PlantEdit_Placement_Outdoor</option>
++                                value="@PlacementValue"
++                                @onchange="OnPlacementChanged">
++                            <option value="@PlacementIndoor">@SharedResource.PlantEdit_Placement_Indoor</option>
++                            <option value="@PlacementOutdoor">@SharedResource.PlantEdit_Placement_Outdoor</option>
+                         </select>
+                     </div>
+ 
+@@ -198,6 +198,14 @@
+         loading = false;
+     }
+ 
++    private const string PlacementIndoor = "indoor";
++    private const string PlacementOutdoor = "outdoor";
++
++    private string PlacementValue => plant.IsOutdoor == true ? PlacementOutdoor : PlacementIndoor;
++
++    private void OnPlacementChanged(ChangeEventArgs e) =>
++        plant.IsOutdoor = string.Equals(e.Value?.ToString(), PlacementOutdoor, StringComparison.Ordinal);
++
+     private async Task SavePlant()
+     {
+         if (plant is null)

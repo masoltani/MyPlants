@@ -1,0 +1,31 @@
+diff --git a/MyPlants/MyPlants.csproj b/MyPlants/MyPlants.csproj
+index 9125df8..4e135c8 100644
+--- a/MyPlants/MyPlants.csproj
++++ b/MyPlants/MyPlants.csproj
+@@ -12,3 +12,3 @@
+   <PropertyGroup>
+-    <ApplicationVersion>0.28.0</ApplicationVersion>
++    <ApplicationVersion>0.28.1</ApplicationVersion>
+     <AssemblyVersion>$(ApplicationVersion)</AssemblyVersion>
+diff --git a/MyPlants/wwwroot/data/changelog.json b/MyPlants/wwwroot/data/changelog.json
+index ed3d563..ee2f0b5 100644
+--- a/MyPlants/wwwroot/data/changelog.json
++++ b/MyPlants/wwwroot/data/changelog.json
+@@ -1,2 +1,17 @@
+ [
++  {
++    "version": "0.28.1",
++    "date": "2026-11-30",
++    "changes": {
++      "fr": [
++        "Correction : la liste « Emplacement » (intérieur / extérieur) de la fiche de modification ne compilait pas"
++      ],
++      "en": [
++        "Fix: the \"Location\" (indoor / outdoor) list on the plant edit form did not compile"
++      ],
++      "ar": [
++        "إصلاح: قائمة «الموقع» (داخلي / خارجي) في نموذج تعديل النبتة لم تكن تُترجم برمجياً"
++      ]
++    }
++  },
+   {

@@ -1,5 +1,41 @@
 [
   {
+    "version": "0.28.1",
+    "date": "2026-11-30",
+    "changes": {
+      "fr": [
+        "Correction : la liste « Emplacement » (intérieur / extérieur) de la fiche de modification ne compilait pas"
+      ],
+      "en": [
+        "Fix: the \"Location\" (indoor / outdoor) list on the plant edit form did not compile"
+      ],
+      "ar": [
+        "إصلاح: قائمة «الموقع» (داخلي / خارجي) في نموذج تعديل النبتة لم تكن تُترجم برمجياً"
+      ]
+    }
+  },
+  {
+    "version": "0.28.0",
+    "date": "2026-11-30",
+    "changes": {
+      "fr": [
+        "Plantes : champ « Emplacement » (intérieur ou extérieur), avec un badge « Extérieur » dans la liste et sur la fiche ; les plantes existantes restent « intérieur »",
+        "Réglages : saisie de la ville (sans GPS), enregistrée sur l'appareil uniquement et jamais envoyée au cloud",
+        "Le choix intérieur/extérieur est inclus dans la sauvegarde et peut se synchroniser entre appareils (colonne facultative côté cloud)"
+      ],
+      "en": [
+        "Plants: a \"Location\" field (indoor or outdoor), with an \"Outdoor\" badge in the list and on the plant page; existing plants stay \"indoor\"",
+        "Settings: enter your city (no GPS), stored on this device only and never sent to the cloud",
+        "The indoor/outdoor choice is included in backups and can sync between devices (optional cloud column)"
+      ],
+      "ar": [
+        "النباتات: حقل «الموقع» (داخلي أو خارجي) مع شارة «خارجي» في القائمة وفي صفحة النبتة؛ تبقى النباتات الحالية «داخلية»",
+        "الإعدادات: إدخال المدينة (دون GPS)، تُحفظ على هذا الجهاز فقط ولا تُرسل أبداً إلى السحابة",
+        "يُدرج خيار داخلي/خارجي في النسخة الاحتياطية ويمكن مزامنته بين الأجهزة (عمود اختياري في السحابة)"
+      ]
+    }
+  },
+  {
     "version": "0.27.0",
     "date": "2026-11-29",
     "changes": {

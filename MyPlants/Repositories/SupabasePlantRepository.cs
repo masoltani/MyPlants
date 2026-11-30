@@ -92,6 +92,7 @@ public class SupabasePlantRepository : ISupabasePlantRepository, IAsyncDisposabl
             PostponedUntil = row.PostponedUntil is { } until
                 ? (until.Kind == DateTimeKind.Utc ? until.ToLocalTime() : until).Date
                 : null,
+            IsOutdoor = row.IsOutdoor,
             IsArchived = row.IsArchived,
             WateringInterval = row.WateringInterval,
             UpdatedAt = row.ClientUpdatedAt ?? row.UpdatedAt,

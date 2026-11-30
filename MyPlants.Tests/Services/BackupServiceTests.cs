@@ -99,6 +99,23 @@ public class BackupServiceTests
     }
 
     [Fact]
+    public async Task Import_keeps_the_indoor_outdoor_choice()
+    {
+        var (service, repository, _) = Create();
+
+        await service.ImportAsync(Backup([
+            new Plant { Name = "Tomato", IsOutdoor = true },
+            new Plant { Name = "Ficus", IsOutdoor = false },
+            new Plant { Name = "Old plant" }]));
+
+        var byName = repository.Plants.ToDictionary(plant => plant.Name!);
+
+        Assert.True(byName["Tomato"].IsOutdoor);
+        Assert.False(byName["Ficus"].IsOutdoor);
+        Assert.Null(byName["Old plant"].IsOutdoor);
+    }
+
+    [Fact]
     public async Task Import_keeps_the_note_of_a_watering()
     {
         var (service, repository, _) = Create();

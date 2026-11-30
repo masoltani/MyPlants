@@ -18,6 +18,11 @@ public class Plant : IValidatableObject
     public bool IsArchived { get; set; }
 
     /// <summary>
+    /// Plante d'extérieur (G1). Null = jamais précisé, traité comme « intérieur » : les plantes existantes n'ont pas de valeur.
+    /// </summary>
+    public bool? IsOutdoor { get; set; }
+
+    /// <summary>
     /// Report d'arrosage (E3) : tant que cette date n'est pas arrivée, la plante n'est pas à arroser.
     /// Ne change ni l'historique ni la date du dernier arrosage ; un nouvel arrosage l'efface.
     /// </summary>

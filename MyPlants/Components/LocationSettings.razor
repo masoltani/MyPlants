@@ -1,0 +1,62 @@
+@using MyPlants.Resources
+@using MyPlants.Services
+
+@inject LocationPreferenceService Location
+
+<div class="mb-3">
+    <h2 class="h5">@SharedResource.Settings_Location_Title</h2>
+
+    <p class="form-text">@SharedResource.Settings_Location_Description</p>
+
+    <label for="locationCity" class="form-label">@SharedResource.Settings_Location_City_Label</label>
+
+    <div class="input-group">
+        <input id="locationCity"
+               type="text"
+               class="form-control"
+               maxlength="@LocationPreferenceService.MaxCityLength"
+               autocomplete="address-level2"
+               @bind="city"
+               @bind:event="oninput" />
+
+        <button type="button" class="btn btn-primary" @onclick="SaveAsync">
+            @SharedResource.Settings_Location_Save
+        </button>
+
+        <button type="button" class="btn btn-outline-secondary" @onclick="ClearAsync">
+            @SharedResource.Settings_Location_Clear
+        </button>
+    </div>
+
+    @if (saved)
+    {
+        <div class="form-text" role="status">@SharedResource.Settings_Location_Saved</div>
+    }
+</div>
+
+@code {
+    private string city = string.Empty;
+    private bool saved;
+
+    protected override async Task OnInitializedAsync()
+    {
+        city = await Location.GetCityAsync() ?? string.Empty;
+    }
+
+    private async Task SaveAsync()
+    {
+        await Location.SetCityAsync(city);
+
+        city = await Location.GetCityAsync() ?? string.Empty;
+        saved = true;
+    }
+
+    private async Task ClearAsync()
+    {
+        city = string.Empty;
+
+        await Location.SetCityAsync(null);
+
+        saved = true;
+    }
+}

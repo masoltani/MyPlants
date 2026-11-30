@@ -618,6 +618,33 @@
   <data name="Home_SelectAll" xml:space="preserve">
     <value>تحديد الكل</value>
   </data>
+  <data name="PlantEdit_Placement_Label" xml:space="preserve">
+    <value>الموقع</value>
+  </data>
+  <data name="PlantEdit_Placement_Indoor" xml:space="preserve">
+    <value>داخلي</value>
+  </data>
+  <data name="PlantEdit_Placement_Outdoor" xml:space="preserve">
+    <value>خارجي</value>
+  </data>
+  <data name="Settings_Location_Title" xml:space="preserve">
+    <value>الموقع الجغرافي</value>
+  </data>
+  <data name="Settings_Location_Description" xml:space="preserve">
+    <value>يُستخدم فقط لمعرفة الطقس للنباتات الخارجية. يُحفظ على هذا الجهاز فقط: لا يُرسل أبداً إلى السحابة، ولا GPS.</value>
+  </data>
+  <data name="Settings_Location_City_Label" xml:space="preserve">
+    <value>المدينة (للنباتات الخارجية)</value>
+  </data>
+  <data name="Settings_Location_Save" xml:space="preserve">
+    <value>حفظ</value>
+  </data>
+  <data name="Settings_Location_Clear" xml:space="preserve">
+    <value>مسح</value>
+  </data>
+  <data name="Settings_Location_Saved" xml:space="preserve">
+    <value>تم الحفظ.</value>
+  </data>
   <data name="Home_SelectPlant" xml:space="preserve">
     <value>تحديد {0}</value>
   </data>

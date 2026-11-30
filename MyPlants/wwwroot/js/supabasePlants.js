@@ -18,17 +18,29 @@ const COLUMNS = `
     deleted_at
 `;
 
-// Colonne du report d'arrosage (E3). Elle n'existe dans le cloud qu'après supabase/proposals/ajouter_postponed_until.sql :
-// tant qu'elle manque, on travaille sans elle (le report reste alors sur l'appareil) au lieu de casser la synchronisation.
-const POSTPONE_COLUMN = "postponed_until";
-let postponeSupported = true;
+// Colonnes facultatives : elles n'existent dans le cloud qu'après le script correspondant de supabase/proposals/.
+// Tant qu'une colonne manque, on travaille sans elle (la valeur reste alors sur l'appareil) au lieu de casser
+// la synchronisation : la première erreur qui la nomme la fait écarter pour la suite de la session.
+const OPTIONAL_COLUMNS = [
+    { column: "postponed_until", toCloud: plant => toIsoOrNull(plant.postponedUntil) }, // E3
+    { column: "is_outdoor", toCloud: plant => plant.isOutdoor ?? null }                  // G1
+];
 
-function columns() {
-    return postponeSupported ? `${COLUMNS},\n    ${POSTPONE_COLUMN}` : COLUMNS;
+const unsupported = new Set();
+
+function supportedOptionalColumns() {
+    return OPTIONAL_COLUMNS.filter(entry => !unsupported.has(entry.column));
 }
 
-function isMissingPostponeColumn(error) {
-    return postponeSupported && String(error?.message ?? "").includes(POSTPONE_COLUMN);
+function columns() {
+    return [COLUMNS, ...supportedOptionalColumns().map(entry => entry.column)].join(",\n    ");
+}
+
+// La colonne facultative nommée par l'erreur, si elle est encore utilisée.
+function missingOptionalColumn(error) {
+    const message = String(error?.message ?? "");
+
+    return supportedOptionalColumns().find(entry => message.includes(entry.column));
 }
 
 // Lit l'identifiant de l'utilisateur dans la session locale (sans appel réseau).
@@ -68,11 +80,13 @@ export async function getAll(since) {
                 .order("id", { ascending: true })
                 .range(from, from + PAGE_SIZE - 1)));
         } catch (error) {
-            if (!isMissingPostponeColumn(error)) {
+            const missing = missingOptionalColumn(error);
+
+            if (!missing) {
                 throw error;
             }
 
-            postponeSupported = false;
+            unsupported.add(missing.column);
 
             return getAll(since);
         }
@@ -91,37 +105,38 @@ export async function upsert(plant) {
     const supabase = getSupabase();
     const userId = await requireUserId(supabase);
 
-    const row = {
-        id: plant.id,
-        user_id: userId,
-        name: plant.name ?? null,
-        species: plant.species ?? null,
-        date_planted: toIsoOrNull(plant.datePlanted),
-        last_watered: toIsoOrNull(plant.lastWatered),
-        is_archived: plant.isArchived ?? false,
-        watering_interval: plant.wateringInterval ?? null,
-        client_updated_at: plant.updatedAt,
-        deleted_at: plant.deletedAt ?? null
-    };
+    for (;;) {
+        const row = {
+            id: plant.id,
+            user_id: userId,
+            name: plant.name ?? null,
+            species: plant.species ?? null,
+            date_planted: toIsoOrNull(plant.datePlanted),
+            last_watered: toIsoOrNull(plant.lastWatered),
+            is_archived: plant.isArchived ?? false,
+            watering_interval: plant.wateringInterval ?? null,
+            client_updated_at: plant.updatedAt,
+            deleted_at: plant.deletedAt ?? null
+        };
 
-    if (postponeSupported) {
-        row[POSTPONE_COLUMN] = toIsoOrNull(plant.postponedUntil);
-    }
-
-    try {
-        await run(() => supabase
-            .from("plants")
-            .upsert(row, { onConflict: "id" }));
-    } catch (error) {
-        if (!isMissingPostponeColumn(error)) {
-            throw error;
+        for (const entry of supportedOptionalColumns()) {
+            row[entry.column] = entry.toCloud(plant);
         }
 
-        postponeSupported = false;
-        delete row[POSTPONE_COLUMN];
+        try {
+            await run(() => supabase
+                .from("plants")
+                .upsert(row, { onConflict: "id" }));
 
-        await run(() => supabase
-            .from("plants")
-            .upsert(row, { onConflict: "id" }));
+            return;
+        } catch (error) {
+            const missing = missingOptionalColumn(error);
+
+            if (!missing) {
+                throw error;
+            }
+
+            unsupported.add(missing.column);
+        }
     }
 }

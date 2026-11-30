@@ -520,6 +520,87 @@ namespace MyPlants.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Location.
+        /// </summary>
+        public static string PlantEdit_Placement_Label {
+            get {
+                return ResourceManager.GetString("PlantEdit_Placement_Label", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Indoor.
+        /// </summary>
+        public static string PlantEdit_Placement_Indoor {
+            get {
+                return ResourceManager.GetString("PlantEdit_Placement_Indoor", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Outdoor.
+        /// </summary>
+        public static string PlantEdit_Placement_Outdoor {
+            get {
+                return ResourceManager.GetString("PlantEdit_Placement_Outdoor", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Location.
+        /// </summary>
+        public static string Settings_Location_Title {
+            get {
+                return ResourceManager.GetString("Settings_Location_Title", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Used only to look up the weather for outdoor plants. Stored on this device only: never sent to the cloud, no GPS..
+        /// </summary>
+        public static string Settings_Location_Description {
+            get {
+                return ResourceManager.GetString("Settings_Location_Description", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to City (for outdoor plants).
+        /// </summary>
+        public static string Settings_Location_City_Label {
+            get {
+                return ResourceManager.GetString("Settings_Location_City_Label", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Save.
+        /// </summary>
+        public static string Settings_Location_Save {
+            get {
+                return ResourceManager.GetString("Settings_Location_Save", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Clear.
+        /// </summary>
+        public static string Settings_Location_Clear {
+            get {
+                return ResourceManager.GetString("Settings_Location_Clear", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Saved..
+        /// </summary>
+        public static string Settings_Location_Saved {
+            get {
+                return ResourceManager.GetString("Settings_Location_Saved", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Select {0}.
         /// </summary>
         public static string Home_SelectPlant {

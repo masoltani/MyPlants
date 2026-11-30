@@ -1,0 +1,10 @@
+Correctif G1 - PlantEdit.razor - version 0.28.1
+===============================================
+Erreur : « Terme d'expression ')' non valide » dans PlantEdit.razor (guillemets doubles imbriqués dans
+@onchange="e => ... == "outdoor""). Remplacé par une méthode OnPlacementChanged et une propriété PlacementValue.
+
+Appliquer (état attendu : 0.28.0, G1 déjà appliqué) :
+  git apply G1-correctif-plantedit-guillemets.patch
+  git apply 0.28.1-version-et-changelog.patch
+
+Si dotnet build signale d'autres erreurs, envoie-les : je les corrige au même format.
